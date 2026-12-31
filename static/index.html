@@ -1,0 +1,440 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="theme-color" content="#050506">
+  <meta name="description" content="JARVIS AI — assistente pessoal de inteligência artificial criado por Daniel. Chat, voz e geração de imagens.">
+  <meta name="color-scheme" content="dark">
+  <title>JARVIS AI — Criado por Daniel</title>
+  <link rel="icon" type="image/svg+xml" href="/static/img/favicon.svg">
+  <link rel="stylesheet" href="/static/fonts/fonts.css">
+  <link rel="stylesheet" href="/static/css/style.css">
+  <script src="/static/js/app.js" defer></script>
+</head>
+<body>
+
+  <!-- ============ SPRITE DE ÍCONES ============ -->
+  <svg xmlns="http://www.w3.org/2000/svg" class="svg-sprite" aria-hidden="true" focusable="false">
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-chat" viewBox="0 0 24 24"><path d="M21 11.5a8.4 8.4 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.4 8.4 0 0 1-3.8-.9L3 21l1.9-5.7a8.4 8.4 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.4 8.4 0 0 1 3.8-.9h.5a8.5 8.5 0 0 1 8 8v.5z"/></symbol>
+    <symbol id="i-image" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8.5" cy="8.5" r="1.6"/><path d="M21 15l-4.3-4.3a1.5 1.5 0 0 0-2.1 0L6 19.5"/></symbol>
+    <symbol id="i-life" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4"/><path d="M4.9 4.9l4.2 4.2M14.9 14.9l4.2 4.2M14.9 9.1l4.2-4.2M4.9 19.1l4.2-4.2"/></symbol>
+    <symbol id="i-settings" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></symbol>
+    <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></symbol>
+    <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+    <symbol id="i-mic" viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0 0 14 0M12 17v4M8 21h8"/></symbol>
+    <symbol id="i-stop" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/></symbol>
+    <symbol id="i-volume" viewBox="0 0 24 24"><path d="M11 5L6 9H2v6h4l5 4V5z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M19 5a9 9 0 0 1 0 14"/></symbol>
+    <symbol id="i-send" viewBox="0 0 24 24"><path d="M12 19V5M5 12l7-7 7 7"/></symbol>
+    <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></symbol>
+    <symbol id="i-trash" viewBox="0 0 24 24"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6M10 11v6M14 11v6"/></symbol>
+    <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 3v12M7 10l5 5 5-5M4 21h16"/></symbol>
+    <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-2.6-6.4M21 3v6h-6"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="M4 12l5 5L20 6"/></symbol>
+    <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 3l10 18H2L12 3zM12 9v5M12 17.5v.5"/></symbol>
+    <symbol id="i-logout" viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></symbol>
+    <symbol id="i-sparkle" viewBox="0 0 24 24"><path d="M12 3l1.9 5.6L19.5 10l-5.6 1.4L12 17.1l-1.9-5.7L4.5 10l5.6-1.4L12 3zM19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8L19 16z"/></symbol>
+    <symbol id="i-lock" viewBox="0 0 24 24"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></symbol>
+    <symbol id="i-mail" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="M22 7l-10 6L2 7"/></symbol>
+    <symbol id="i-cpu" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/><rect x="9.5" y="9.5" width="5" height="5" rx="1"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/></symbol>
+    <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+    <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></symbol>
+    <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7-10-7-10-7z"/><circle cx="12" cy="12" r="3"/></symbol>
+    <symbol id="i-chevron" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></symbol>
+  </svg>
+
+  <!-- ============ FUNDO ============ -->
+  <div class="bg-fx" aria-hidden="true">
+    <div class="bg-grid"></div>
+    <div class="bg-glow bg-glow-a"></div>
+    <div class="bg-glow bg-glow-b"></div>
+    <div class="bg-grain"></div>
+  </div>
+
+  <div class="app" id="app">
+
+    <!-- ============ SIDEBAR ============ -->
+    <aside class="sidebar" id="sidebar" aria-label="Navegação do JARVIS">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 48 48">
+            <circle cx="24" cy="24" r="20" fill="none" stroke="rgba(255,255,255,.14)" stroke-width="2"/>
+            <path d="M24 4a20 20 0 0 1 18.4 12.2" fill="none" stroke="#ff2a1f" stroke-width="3.2" stroke-linecap="round"/>
+            <path d="M43.4 31.8A20 20 0 0 1 30 43.3" fill="none" stroke="#f6f6f4" stroke-width="2" stroke-linecap="round" opacity=".55"/>
+            <circle cx="24" cy="24" r="9.5" fill="none" stroke="rgba(255,255,255,.22)" stroke-width="2"/>
+            <circle cx="24" cy="24" r="4.6" fill="#f6f6f4"/>
+            <circle cx="24" cy="24" r="2" fill="#e10600"/>
+          </svg>
+        </span>
+        <span class="brand-text">
+          <span class="brand-name">JARVIS <b>AI</b></span>
+          <span class="brand-sub">Criado por Daniel</span>
+        </span>
+        <button class="icon-btn sidebar-close" id="sidebarClose" type="button" aria-label="Fechar menu">
+          <svg class="icon"><use href="#i-x"/></svg>
+        </button>
+      </div>
+
+      <button class="btn btn-primary btn-block btn-new" id="newChatBtn" type="button">
+        <svg class="icon"><use href="#i-plus"/></svg>
+        <span>Novo chat</span>
+      </button>
+
+      <nav class="nav" aria-label="Seções">
+        <button class="nav-item is-active" type="button" data-view="chat">
+          <svg class="icon"><use href="#i-chat"/></svg><span>Chat</span><em>01</em>
+        </button>
+        <button class="nav-item" type="button" data-view="images">
+          <svg class="icon"><use href="#i-image"/></svg><span>Imagens</span><em>02</em>
+        </button>
+        <button class="nav-item" type="button" data-view="support">
+          <svg class="icon"><use href="#i-life"/></svg><span>Suporte</span><em>03</em>
+        </button>
+      </nav>
+
+      <div class="side-section">
+        <div class="side-head">
+          <span class="eyebrow">Histórico</span>
+          <span class="side-count" id="historyCount">0</span>
+        </div>
+        <div class="history" id="historyList"></div>
+      </div>
+
+      <div class="sidebar-foot">
+        <div class="sys-card" id="sysCard">
+          <span class="sys-dot" id="sysDot"></span>
+          <div class="sys-text">
+            <strong id="sysTitle">Verificando sistemas</strong>
+            <span id="sysSub">Conectando ao servidor…</span>
+          </div>
+        </div>
+        <button class="btn btn-glass btn-block" id="openSettingsSide" type="button">
+          <svg class="icon"><use href="#i-settings"/></svg><span>Configurações</span>
+        </button>
+      </div>
+    </aside>
+
+    <div class="scrim" id="sidebarScrim" hidden></div>
+
+    <!-- ============ MAIN ============ -->
+    <main class="main">
+      <header class="topbar">
+        <button class="icon-btn topbar-menu" id="menuBtn" type="button" aria-label="Abrir menu" aria-controls="sidebar" aria-expanded="false">
+          <svg class="icon"><use href="#i-menu"/></svg>
+        </button>
+        <div class="topbar-title">
+          <span class="eyebrow" id="viewEyebrow">Central de comando</span>
+          <h1 id="viewTitle">Chat</h1>
+        </div>
+        <div class="topbar-actions">
+          <span class="status-pill" id="servicePill" title="Estado dos serviços de IA" role="status" aria-live="polite">
+            <i></i><span class="status-pill-full" id="servicePillText">Verificando…</span><span class="status-pill-short" id="servicePillShort">Verificando</span>
+          </span>
+          <button class="icon-btn" id="settingsBtn" type="button" aria-label="Abrir configurações">
+            <svg class="icon"><use href="#i-settings"/></svg>
+          </button>
+        </div>
+      </header>
+
+      <!-- ============ VIEW: CHAT ============ -->
+      <section class="view view-chat" id="view-chat" aria-label="Chat">
+        <div class="chat-scroll" id="chatScroll">
+          <div class="welcome" id="welcome">
+            <span class="eyebrow eyebrow-light"><span class="pulse-dot"></span>Assistente pessoal · IA · Voz · Imagens</span>
+            <h2 class="welcome-title">JARVIS <span class="text-outline">AI</span><i>.</i></h2>
+            <p class="welcome-sub">Criado por <strong>Daniel</strong></p>
+            <p class="welcome-text">Pergunte, aprenda, programe e crie. Seu assistente está pronto para responder por texto ou voz — e seus limites são controlados com segurança.</p>
+            <div class="chips" id="suggestionChips">
+              <button class="chip" type="button" data-prompt="Explique a computação quântica como se eu tivesse 12 anos.">Explique computação quântica</button>
+              <button class="chip" type="button" data-prompt="Me ajude a depurar um código Python que está dando erro. Vou colar o código e a mensagem de erro.">Depurar código Python</button>
+              <button class="chip" type="button" data-prompt="Escreva um e-mail profissional de apresentação para uma proposta de parceria comercial.">Escrever e-mail profissional</button>
+              <button class="chip" type="button" data-prompt="Monte um plano de estudos de 30 dias para aprender inteligência artificial do zero, com foco prático.">Plano de estudos de IA</button>
+            </div>
+            <div class="feature-grid">
+              <article class="feature-card">
+                <span class="feature-icon"><svg class="icon"><use href="#i-chat"/></svg></span>
+                <h3>Conversa inteligente</h3>
+                <p>Perguntas, explicações, programação e textos com respostas em Markdown.</p>
+              </article>
+              <article class="feature-card">
+                <span class="feature-icon"><svg class="icon"><use href="#i-volume"/></svg></span>
+                <h3>Voz natural</h3>
+                <p>Fale pelo microfone e ouça as respostas com a voz do seu navegador.</p>
+              </article>
+              <article class="feature-card">
+                <span class="feature-icon"><svg class="icon"><use href="#i-image"/></svg></span>
+                <h3>Geração de imagens</h3>
+                <p>Descreva uma cena e gere imagens reais pelo provedor configurado.</p>
+              </article>
+            </div>
+          </div>
+          <div class="messages" id="messages" role="log" aria-live="polite" aria-relevant="additions"></div>
+          <div class="typing" id="typing" hidden>
+            <span class="avatar avatar-sm" aria-hidden="true">J</span>
+            <div class="typing-bubble">
+              <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
+              <span id="typingText">JARVIS está pensando…</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="composer-wrap">
+          <div class="chat-alerts" id="chatAlerts" role="alert"></div>
+          <form class="composer" id="chatForm" autocomplete="off">
+            <div class="composer-box">
+              <label class="sr-only" for="chatInput">Mensagem para o JARVIS</label>
+              <textarea id="chatInput" rows="1" maxlength="20000" placeholder="Pergunte algo ao JARVIS…" enterkeyhint="send"></textarea>
+              <div class="composer-tools">
+                <button type="button" class="tool-btn" id="micBtn" aria-label="Falar por voz" aria-pressed="false" title="Falar por voz">
+                  <svg class="icon"><use href="#i-mic"/></svg>
+                </button>
+                <button type="button" class="tool-btn tool-btn-stop" id="stopSpeakBtn" aria-label="Parar leitura da resposta" title="Parar leitura" hidden>
+                  <svg class="icon icon-solid"><use href="#i-stop"/></svg>
+                </button>
+                <span class="composer-spacer"></span>
+                <button type="submit" class="send-btn" id="sendBtn">
+                  <span id="sendLabel">Enviar</span>
+                  <svg class="icon"><use href="#i-send"/></svg>
+                </button>
+              </div>
+            </div>
+            <div class="composer-meta">
+              <span id="composerHint">Enter envia · Shift+Enter quebra linha</span>
+              <span id="charCount">0 / 6000</span>
+            </div>
+          </form>
+        </div>
+      </section>
+
+      <!-- ============ VIEW: IMAGENS ============ -->
+      <section class="view view-images" id="view-images" aria-label="Geração de imagens" hidden>
+        <div class="view-scroll">
+          <div class="page-head">
+            <span class="eyebrow">Estúdio visual</span>
+            <h2>Gere imagens a partir de uma <i>descrição</i>.</h2>
+            <p>Descreva a cena em detalhes. A geração usa os provedores de imagem configurados no servidor, com fallback automático quando houver mais de um disponível.</p>
+          </div>
+
+          <div class="image-layout">
+            <form class="panel image-form" id="imageForm" autocomplete="off">
+              <label class="field-label" for="imagePrompt">Descrição da imagem</label>
+              <textarea id="imagePrompt" rows="4" maxlength="800" placeholder="Ex.: Um superesportivo vermelho em um estúdio escuro, iluminação cinematográfica, reflexos no chão molhado, alta definição"></textarea>
+              <div class="field-meta">
+                <span id="imageCharCount">0 / 800</span>
+                <span id="imageEngineNote">Verificando serviços de imagem…</span>
+              </div>
+              <div class="image-alert" id="imageAlert" role="alert" hidden></div>
+              <div class="image-actions">
+                <button type="submit" class="btn btn-primary btn-lg" id="generateBtn">
+                  <svg class="icon"><use href="#i-sparkle"/></svg><span id="generateLabel">Gerar imagem</span>
+                </button>
+                <button type="button" class="btn btn-glass" id="clearPromptBtn">Limpar</button>
+              </div>
+
+              <div class="image-processing" id="imageProcessing" hidden>
+                <div class="shimmer-card" aria-hidden="true"><div class="shimmer"></div></div>
+                <div class="processing-text">
+                  <span class="spinner" aria-hidden="true"></span>
+                  <div><strong>Gerando imagem…</strong><span id="processingElapsed">Aguarde, isso pode levar até 2 minutos.</span></div>
+                </div>
+              </div>
+
+              <div class="image-result" id="imageResult" hidden>
+                <figure class="result-frame">
+                  <img id="resultImg" alt="Imagem gerada a partir da sua descrição" width="1024" height="1024">
+                </figure>
+                <div class="result-info">
+                  <p class="result-prompt" id="resultPrompt"></p>
+                  <div class="result-meta" id="resultMeta"></div>
+                  <div class="result-actions">
+                    <a class="btn btn-primary" id="downloadBtn" href="#" download>
+                      <svg class="icon"><use href="#i-download"/></svg><span>Baixar imagem</span>
+                    </a>
+                    <button type="button" class="btn btn-glass" id="reusePromptBtn">
+                      <svg class="icon"><use href="#i-refresh"/></svg><span>Reutilizar descrição</span>
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </form>
+
+            <aside class="panel image-side">
+              <span class="eyebrow">Como funciona</span>
+              <ul class="info-list">
+                <li><b>01</b><span>A descrição é enviada ao provedor de imagens configurado no servidor.</span></li>
+                <li><b>02</b><span>Se o principal estiver sem cota ou indisponível, outro provedor de imagens configurado é tentado — cada um apenas uma vez.</span></li>
+                <li><b>03</b><span>A imagem só aparece depois de ser gerada e validada de verdade. Nada é simulado.</span></li>
+              </ul>
+              <div class="engine-box" id="imageEngines"></div>
+            </aside>
+          </div>
+
+          <div class="gallery-block">
+            <div class="block-head">
+              <h3>Suas gerações</h3>
+              <span class="hint" id="galleryHint"></span>
+            </div>
+            <div class="gallery" id="imageGallery"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============ VIEW: SUPORTE ============ -->
+      <section class="view view-support" id="view-support" aria-label="Suporte" hidden>
+        <div class="view-scroll">
+          <div class="page-head">
+            <span class="eyebrow">Suporte</span>
+            <h2>Precisa de ajuda? <i>Fale com a equipe.</i></h2>
+            <p>Consulte as perguntas frequentes ou envie uma mensagem diretamente para o suporte do JARVIS AI.</p>
+          </div>
+
+          <div class="support-layout">
+            <div class="faq" id="faqList">
+              <details class="faq-item" open>
+                <summary>O que é o JARVIS AI? <svg class="icon"><use href="#i-chevron"/></svg></summary>
+                <p>É um assistente pessoal de inteligência artificial criado por Daniel. Ele responde perguntas, explica assuntos, ajuda com programação, cria textos, lê respostas em voz alta e gera imagens a partir de descrições.</p>
+              </details>
+              <details class="faq-item">
+                <summary>Por que uma resposta pode demorar ou falhar? <svg class="icon"><use href="#i-chevron"/></svg></summary>
+                <p>O JARVIS usa primeiro o modelo selecionado. Se o provedor falhar, ficar indisponível ou atingir o limite de utilização, ele tenta outro provedor configurado que suporte a tarefa — uma vez cada, sem alternância infinita. Se todos estiverem sem cota, aparece uma mensagem clara pedindo para aguardar a renovação ou configurar outro provedor.</p>
+              </details>
+              <details class="faq-item">
+                <summary>Por que a geração de imagens pode falhar mesmo com o chat funcionando? <svg class="icon"><use href="#i-chevron"/></svg></summary>
+                <p>Chat e imagens usam modelos e cotas diferentes. Um provedor pode responder textos normalmente e, ao mesmo tempo, ter cota zero para modelos de imagem (foi o que o Google informou para a chave gratuita atual: <em>limite 0</em> em modelos de imagem). Nesse caso o JARVIS mostra um erro específico de imagem. Para habilitar, ative o faturamento no Google AI Studio ou configure outro provedor de imagens, como OpenAI (<code>OPENAI_API_KEY</code> + <code>OPENAI_IMAGE_MODEL</code>) ou um provedor compatível.</p>
+              </details>
+              <details class="faq-item">
+                <summary>A voz funciona no meu celular ou navegador? <svg class="icon"><use href="#i-chevron"/></svg></summary>
+                <p>Os recursos de voz usam as APIs nativas do navegador (Web Speech API), sem custo adicional. A leitura das respostas funciona na maioria dos navegadores modernos. O reconhecimento de fala pelo microfone funciona melhor no Chrome, Edge e navegadores Android; no Firefox pode não estar disponível. Em qualquer caso, a interação por texto continua funcionando normalmente.</p>
+              </details>
+              <details class="faq-item">
+                <summary>Onde ficam salvos meus dados? <svg class="icon"><use href="#i-chevron"/></svg></summary>
+                <p>As conversas, as imagens geradas e o histórico ficam em um banco SQLite no servidor do JARVIS AI, vinculados a um cookie assinado deste navegador. O conteúdo necessário para responder é enviado ao provedor de IA configurado. As chaves de API ficam somente no servidor, em variáveis de ambiente, e nunca são enviadas ao navegador.</p>
+              </details>
+              <details class="faq-item">
+                <summary>Existe um limite de uso? <svg class="icon"><use href="#i-chevron"/></svg></summary>
+                <p>Sim. Além dos limites de cada provedor, o servidor aplica limites próprios por usuário e globais (mensagens por minuto, mensagens por dia, imagens por dia e concorrência). Eles aparecem no painel de configurações junto com o uso medido do dia. Os limites são renovados à meia-noite UTC.</p>
+              </details>
+              <details class="faq-item">
+                <summary>Como entro em contato com o suporte? <svg class="icon"><use href="#i-chevron"/></svg></summary>
+                <p>Preencha o formulário ao lado com o assunto, a descrição do problema e, se quiser receber resposta por e-mail, seu endereço. A mensagem é registrada no servidor e, quando o envio de e-mail está configurado, encaminhada para a caixa de entrada do proprietário.</p>
+              </details>
+            </div>
+
+            <form class="panel support-form" id="supportForm" autocomplete="off" novalidate>
+              <span class="eyebrow">Formulário de contato</span>
+              <label class="field-label" for="supportSubject">Assunto</label>
+              <input class="input" id="supportSubject" type="text" maxlength="120" placeholder="Ex.: Dúvida sobre a geração de imagens" required>
+              <label class="field-label" for="supportEmail">Seu e-mail <span class="optional">(opcional)</span></label>
+              <input class="input" id="supportEmail" type="email" maxlength="254" placeholder="voce@exemplo.com" autocomplete="email">
+              <label class="field-label" for="supportMessage">Descrição do problema</label>
+              <textarea class="textarea" id="supportMessage" rows="5" maxlength="4000" placeholder="Conte com detalhes o que aconteceu…" required></textarea>
+              <div class="support-alert" id="supportAlert" role="status" hidden></div>
+              <button type="submit" class="btn btn-primary btn-lg btn-block" id="supportSubmit">
+                <svg class="icon"><use href="#i-send"/></svg><span id="supportSubmitLabel">Enviar mensagem</span>
+              </button>
+              <p class="form-note" id="emailNote">Verificando configuração de e-mail…</p>
+            </form>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- ============ DRAWER: CONFIGURAÇÕES ============ -->
+  <div class="drawer-scrim" id="drawerScrim" hidden></div>
+  <aside class="drawer" id="settingsDrawer" aria-hidden="true" aria-labelledby="settingsTitle">
+    <header class="drawer-head">
+      <div>
+        <span class="eyebrow">Painel</span>
+        <h2 id="settingsTitle">Configurações</h2>
+      </div>
+      <button class="icon-btn" id="closeSettingsBtn" type="button" aria-label="Fechar configurações">
+        <svg class="icon"><use href="#i-x"/></svg>
+      </button>
+    </header>
+    <div class="drawer-body">
+      <section class="drawer-section">
+        <h3><svg class="icon"><use href="#i-cpu"/></svg>Modelo de IA</h3>
+        <label class="field-label" for="modelSelect">Modelo para as respostas</label>
+        <select class="select" id="modelSelect"></select>
+        <p class="help">Se o modelo escolhido falhar, o JARVIS tenta automaticamente outro provedor configurado que suporte chat.</p>
+      </section>
+
+      <section class="drawer-section">
+        <h3><svg class="icon"><use href="#i-volume"/></svg>Voz</h3>
+        <label class="switch" for="autoReadToggle">
+          <input type="checkbox" id="autoReadToggle">
+          <span class="switch-ui" aria-hidden="true"></span>
+          <span>Ler respostas automaticamente</span>
+        </label>
+        <label class="field-label" for="voiceSelect">Voz</label>
+        <select class="select" id="voiceSelect"></select>
+        <label class="field-label" for="voiceRate">Velocidade: <output id="voiceRateValue">1.0x</output></label>
+        <input class="range" type="range" id="voiceRate" min="0.6" max="1.6" step="0.1" value="1">
+        <div class="row">
+          <button type="button" class="btn btn-glass btn-sm" id="testVoiceBtn">
+            <svg class="icon"><use href="#i-volume"/></svg><span>Testar voz</span>
+          </button>
+          <button type="button" class="btn btn-glass btn-sm" id="stopVoiceBtn" hidden>
+            <svg class="icon icon-solid"><use href="#i-stop"/></svg><span>Parar leitura</span>
+          </button>
+        </div>
+        <p class="help" id="voiceSupportNote"></p>
+      </section>
+
+      <section class="drawer-section">
+        <h3><svg class="icon"><use href="#i-clock"/></svg>Uso e limites de hoje</h3>
+        <div class="usage-list" id="usageList"></div>
+        <p class="help" id="usageNote"></p>
+      </section>
+
+      <section class="drawer-section">
+        <h3><svg class="icon"><use href="#i-globe"/></svg>Serviços configurados</h3>
+        <div class="providers" id="providersList"></div>
+      </section>
+
+      <section class="drawer-section">
+        <h3><svg class="icon"><use href="#i-lock"/></svg>Acesso e privacidade</h3>
+        <p class="help">As chaves de API ficam somente no servidor, em variáveis de ambiente (.env), e nunca são enviadas ao navegador.</p>
+        <button type="button" class="btn btn-glass btn-block" id="logoutBtn" hidden>
+          <svg class="icon"><use href="#i-logout"/></svg><span>Sair deste dispositivo</span>
+        </button>
+      </section>
+
+      <p class="drawer-sign">JARVIS AI — Criado por Daniel</p>
+    </div>
+  </aside>
+
+  <!-- ============ GATE DE ACESSO ============ -->
+  <div class="gate" id="gate" hidden>
+    <div class="gate-card">
+      <span class="brand-mark brand-mark-lg" aria-hidden="true">
+        <svg viewBox="0 0 48 48">
+          <circle cx="24" cy="24" r="20" fill="none" stroke="rgba(255,255,255,.14)" stroke-width="2"/>
+          <path d="M24 4a20 20 0 0 1 18.4 12.2" fill="none" stroke="#ff2a1f" stroke-width="3.2" stroke-linecap="round"/>
+          <path d="M43.4 31.8A20 20 0 0 1 30 43.3" fill="none" stroke="#f6f6f4" stroke-width="2" stroke-linecap="round" opacity=".55"/>
+          <circle cx="24" cy="24" r="9.5" fill="none" stroke="rgba(255,255,255,.22)" stroke-width="2"/>
+          <circle cx="24" cy="24" r="4.6" fill="#f6f6f4"/>
+          <circle cx="24" cy="24" r="2" fill="#e10600"/>
+        </svg>
+      </span>
+      <span class="eyebrow">Acesso restrito</span>
+      <h2 id="gateTitle">Entre com o código de acesso</h2>
+      <p id="gateText">Este assistente é protegido. Informe o código definido pelo proprietário para continuar.</p>
+      <form id="gateForm" autocomplete="off">
+        <label class="sr-only" for="gateCode">Código de acesso</label>
+        <input class="input input-code" id="gateCode" type="password" maxlength="200" placeholder="Código de acesso" autocomplete="current-password">
+        <div class="support-alert" id="gateAlert" role="alert" hidden></div>
+        <button type="submit" class="btn btn-primary btn-lg btn-block" id="gateSubmit">
+          <svg class="icon"><use href="#i-lock"/></svg><span id="gateSubmitLabel">Entrar</span>
+        </button>
+      </form>
+      <p class="gate-foot">JARVIS AI — Criado por Daniel</p>
+    </div>
+  </div>
+
+  <div class="toasts" id="toasts" aria-live="polite"></div>
+  <noscript><div class="noscript">Ative o JavaScript para usar o JARVIS AI.</div></noscript>
+</body>
+</html>

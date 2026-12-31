@@ -1,0 +1,556 @@
+# JARVIS AI — Criado por Daniel
+
+Assistente pessoal de IA com visual **ELITE** (preto, vermelho e branco), chat em tempo real, geração real de imagens, voz pelo navegador (fala e escuta), histórico de conversas, painel de configurações e suporte com envio real de e-mail.
+
+- **Backend:** Python + FastAPI + SQLite (arquivo local, sem servidor de banco externo).
+- **Frontend:** HTML/CSS/JavaScript puros (sem etapa de build), servidos pelo próprio FastAPI.
+- **IA:** Google Gemini pelo SDK oficial (`google-genai`) + provedores compatíveis com OpenAI (OpenAI, Groq, OpenRouter, DeepSeek ou endpoint próprio), com fallback controlado entre provedores.
+- **Imagens:** geração real pelo Gemini ou provedor compatível com OpenAI e, como último recurso gratuito já conectado, o **Pollinations** (sem chave; devolve uma imagem real gerada por difusão, com limite próprio da camada anônima).
+- **Voz:** Web Speech API nativa do navegador (`SpeechRecognition` para escutar e `speechSynthesis` para ler) — sem custo de API.
+- **Segurança:** código de acesso, cookies assinados, limites por minuto/dia, proteção contra abuso e cabeçalhos de segurança.
+
+> **Estado deste pacote:** o projeto foi executado e testado localmente. Ele **ainda não foi publicado**; este README traz as instruções para você publicar.
+
+---
+
+## 1. Funcionalidades
+
+| Área | O que faz |
+| --- | --- |
+| Chat | Conversa com o JARVIS em Markdown (títulos, listas, código, tabelas, links), com indicador de digitação, aviso de demora, botão de copiar, "Ouvir" em cada resposta e nova tentativa em caso de erro. |
+| Histórico | Conversas salvas por navegador (cookie assinado `jarvis_client`), com abrir, renomear (API) e excluir. |
+| Voz | Ditado por microfone (o texto vai para o campo e você revisa antes de enviar), leitura das respostas em voz alta, escolha de voz, velocidade de 0,6x a 1,6x, parar a qualquer momento e leitura automática opcional. |
+| Imagens | Geração real por provedor de imagem (Gemini/OpenAI-compatível) com fallback automático para o Pollinations gratuito; galeria, visualização, download e exclusão. Sem simulação: se nenhum provedor conseguir gerar, a interface mostra o erro específico. |
+| Resiliência | Se o provedor principal falhar, o JARVIS tenta outro provedor configurado — cada um no máximo uma vez (com no máximo 1 nova tentativa em erro transitório). |
+| Limites | Limites por minuto e por dia (por navegador e globais), limite de concorrência, tamanho de entrada/saída, histórico reduzido e proteção contra abuso. |
+| Uso | Tokens **medidos** informados pelo provedor são somados; respostas sem metadados de uso são sinalizadas e não entram na soma de tokens. |
+| Suporte | Perguntas frequentes + formulário que registra o ticket e tenta enviar por SMTP (Gmail). Só informa "enviada" depois que o servidor SMTP aceita a mensagem. |
+| Acesso | Tela de login com código de acesso; em modo local (sem código) só aceita requisições diretas de `127.0.0.1`/`::1`. |
+
+### Como o fallback de IA funciona
+
+1. O JARVIS tenta primeiro o modelo selecionado (ou o provedor principal, em "Automático").
+2. Se a falha for **cota (429), autenticação, modelo inexistente, timeout, 5xx ou erro inesperado**, tenta em ordem de prioridade os demais provedores configurados que suportam a tarefa (chat ou imagem).
+3. Cada par provedor + modelo é tentado **uma única vez** por requisição; a única exceção é **uma** nova tentativa automática quando o erro é transitório (timeout, 5xx, falha de rede).
+4. Erros de **política de conteúdo** e de **requisição inválida** encerram a tentativa sem fallback (o problema é da mensagem, não do provedor).
+5. Provedor em espera (*cooldown*) é pulado nas próximas requisições até o prazo estimado, evitando alternância infinita e gasto desnecessário.
+6. Se todos estiverem com cota esgotada, o chat responde exatamente:
+
+   > Não foi possível responder porque os serviços de IA disponíveis atingiram seus limites de utilização. Aguarde a renovação da cota ou configure outro provedor.
+
+   A geração de imagens tem mensagem própria, também específica para cota.
+
+> **Imagens:** a cadeia padrão é `gemini → openai → … → pollinations` (somente provedores com modelo de imagem habilitado). O Pollinations é o último recurso porque é gratuito e sem chave; provedores pagos/com cota configurados antes dele têm preferência.
+
+> **Importante:** as cotas são de cada provedor e de cada conta. O JARVIS nunca presume que dois provedores compartilham a mesma cota gratuita; o fallback só ajuda se o outro provedor estiver configurado **e** tiver cota disponível na conta dele.
+
+---
+
+## 2. Estrutura do projeto
+
+```
+jarvis-ai/
+├── app/
+│   ├── main.py              # FastAPI: rotas, autenticação, middleware, cabeçalhos, estáticos
+│   ├── config.py            # Configuração via .env (somente backend)
+│   ├── db.py                # SQLite: conversas, mensagens, imagens, uso, eventos, tickets
+│   ├── security.py          # Sessão assinada, cookies, limite de taxa, validações
+│   ├── schemas.py           # Validação dos corpos das requisições
+│   ├── providers/
+│   │   ├── base.py          # Contrato de provedor, erros padronizados, detecção de imagem
+│   │   ├── gemini.py        # Google Gemini (SDK oficial google-genai)
+│   │   ├── openai_compat.py # OpenAI, Groq, OpenRouter, DeepSeek e endpoint personalizado
+│   │   ├── pollinations.py  # Imagens gratuitas sem chave (último recurso de imagem)
+│   │   └── router.py        # Prioridade, fallback, retry único, cooldowns, catálogo de modelos
+│   └── services/
+│       ├── chat.py          # Regras do chat, cotas, mensagens de erro
+│       ├── images.py        # Geração, validação de bytes, armazenamento e entrega
+│       └── email_service.py # Envio via SMTP
+├── static/
+│   ├── index.html           # Interface (SPA)
+│   ├── css/style.css        # Estilo ELITE responsivo
+│   ├── js/app.js            # Lógica da interface
+│   ├── fonts/               # Fontes locais (Syne, Manrope, JetBrains Mono)
+│   └── img/favicon.svg
+├── tests/                   # Testes automatizados (pytest, provedores falsos, sem rede)
+├── data/                    # Criado em execução: jarvis.db + generated/ (ignorado pelo git)
+├── run.py                   # Inicialização do servidor (Uvicorn)
+├── docker-entrypoint.py     # Ajusta o dono do volume persistente e reduz privilégios no contêiner
+├── requirements.txt         # Dependências de execução
+├── requirements-dev.txt     # Dependências + pytest
+├── .env.example             # Modelo de configuração (sem segredos)
+├── .gitignore / .dockerignore
+├── Dockerfile               # Imagem pronta para deploy
+├── render.yaml              # Blueprint de deploy no Render (Docker + disco persistente)
+└── pytest.ini
+```
+
+---
+
+## 3. Requisitos
+
+- Python **3.11 ou superior** (testado em Python 3.14 no Windows).
+- Navegador moderno: Chrome, Edge ou Safari recentes (para voz, o ideal é Chrome/Edge; veja a seção 8).
+- Opcional: Docker (para publicar como contêiner).
+
+---
+
+## 4. Instalação e execução local
+
+Os comandos abaixo são para **PowerShell** (Windows). Em Linux/macOS, use os equivalentes de shell.
+
+```powershell
+cd "C:\Users\user\Documents\Default Project\jarvis-ai"
+
+# 1) Ambiente virtual
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+# Se o PowerShell bloquear a ativação, rode antes:
+#   Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
+
+# 2) Dependências (para testar, use requirements-dev.txt, que já inclui as de execução)
+python -m pip install --upgrade pip
+python -m pip install -r requirements-dev.txt
+
+# 3) Configuração: copie o modelo e edite o .env
+Copy-Item .env.example .env
+notepad .env
+
+# 4) Executar
+python run.py
+```
+
+Abra **http://127.0.0.1:8000** e entre com o valor de `JARVIS_ACCESS_CODE` definido no `.env`.
+
+Em Linux/macOS:
+
+```bash
+cd jarvis-ai
+python3 -m venv .venv && source .venv/bin/activate
+pip install -r requirements-dev.txt
+cp .env.example .env
+python run.py
+```
+
+O servidor escuta por padrão em `127.0.0.1:8000`. Para mudar localmente: `HOST`, `PORT` e `LOG_LEVEL` (veja `run.py`).
+
+> **O arquivo `.env` é lido apenas pelo backend.** Ele está no `.gitignore` e não deve ser commitado nem enviado ao frontend. As chaves nunca aparecem no JavaScript, nas respostas da API ou nos logs de erro (mensagens de provedor passam por sanitização).
+
+---
+
+## 5. Configuração do `.env`
+
+Copie `.env.example` para `.env`. As principais variáveis:
+
+### Acesso e segurança
+
+| Variável | Descrição |
+| --- | --- |
+| `OWNER_NAME` | Nome exibido como criador/dono (padrão `Daniel`). |
+| `JARVIS_ACCESS_CODE` | Código exigido na tela de login. **Obrigatório para acesso público.** Se vazio, o app só aceita acesso direto local (`127.0.0.1`/`::1`) sem cabeçalhos de proxy. |
+| `JARVIS_SECRET_KEY` | Chave usada para assinar os cookies de sessão (`jarvis_session` e `jarvis_client`). Gere com `python -c "import secrets; print(secrets.token_hex(32))"`. Sem ela, o app usa uma chave temporária e as sessões caem ao reiniciar. |
+| `JARVIS_DATA_DIR` | Pasta de dados (padrão `jarvis-ai/data`). Contém `jarvis.db` e `generated/`. |
+| `LOGIN_RATE_LIMIT_PER_10MIN` | Tentativas de login por IP a cada 10 minutos (padrão 10). |
+
+### Provedores de IA
+
+| Variável | Descrição |
+| --- | --- |
+| `GEMINI_API_KEY` | Chave do Google AI Studio (também aceita `GOOGLE_API_KEY`). |
+| `GEMINI_MODEL` | Modelo de chat Gemini (padrão `gemini-3.5-flash-lite`). |
+| `GEMINI_IMAGE_MODEL` | Modelo de imagem Gemini (padrão `gemini-3.1-flash-image`). Deixe vazio para desativar o Gemini como gerador de imagens. |
+| `OPENAI_API_KEY` | Chave da OpenAI (opcional). |
+| `OPENAI_MODEL` / `OPENAI_IMAGE_MODEL` | Modelos da OpenAI (padrões `gpt-4o-mini` / `gpt-image-1`). |
+| `OPENAI_BASE_URL` | Endpoint compatível com OpenAI (padrão `https://api.openai.com/v1`). |
+| `GROQ_API_KEY` / `GROQ_MODEL` | Groq (compatível com OpenAI; sem geração de imagens por padrão). |
+| `OPENROUTER_API_KEY` / `OPENROUTER_MODEL` | OpenRouter. |
+| `DEEPSEEK_API_KEY` / `DEEPSEEK_MODEL` | DeepSeek. |
+| `CUSTOM_API_KEY`, `CUSTOM_BASE_URL`, `CUSTOM_MODEL`, `CUSTOM_NAME`, `CUSTOM_IMAGE_MODEL` | Qualquer endpoint compatível com OpenAI. `CUSTOM_BASE_URL` é obrigatório para ativar. |
+| `POLLINATIONS_ENABLED` | `true` (padrão) ativa o Pollinations como gerador de imagem gratuito, sem chave. Use `false` para desativar (por exemplo, por privacidade ou se a rede bloquear o serviço). |
+| `POLLINATIONS_IMAGE_MODEL` | Modelo do Pollinations (padrão `flux`). |
+| `POLLINATIONS_BASE_URL` | Endpoint do Pollinations (padrão `https://image.pollinations.ai`). |
+| `PROVIDER_ORDER` | Prioridade dos provedores (padrão `gemini,openai,groq,openrouter,deepseek,custom,pollinations`). O primeiro configurado disponível é o principal; o Pollinations só participa de imagens. |
+| `IMAGE_SIZE` | Tamanho pedido aos provedores de imagem (padrão `1024x1024`; a camada gratuita do Pollinations entrega até 768x768). |
+
+Cada provedor compatível com OpenAI aceita `*_IMAGE_MODEL` próprio (`OPENAI_IMAGE_MODEL`, `CUSTOM_IMAGE_MODEL`, etc.) para habilitá-lo também em imagens. Provedores sem modelo de imagem configurado continuam funcionando apenas para chat.
+
+**Modelos:** o seletor de modelos da interface é montado a partir de `GET /api/models`: ele lista os modelos disponíveis na conta de cada provedor configurado (com cache) e sempre inclui o modelo padrão de cada um. Se a listagem falhar, o app usa os modelos padrão do `.env` sem quebrar.
+
+### Limites do aplicativo (contados no servidor)
+
+Estes números **não são cotas dos provedores** — são limites do próprio JARVIS para evitar abuso e controlar custo.
+
+| Variável | Padrão | Descrição |
+| --- | --- | --- |
+| `RATE_LIMIT_PER_MINUTE` | 12 | Mensagens de chat por minuto por navegador. |
+| `IMAGE_RATE_LIMIT_PER_MINUTE` | 6 | Gerações de imagem por minuto por navegador. |
+| `DAILY_REQUESTS_PER_USER` | 120 | Respostas de chat bem-sucedidas por dia (UTC) por navegador. |
+| `DAILY_REQUESTS_GLOBAL` | 600 | Respostas de chat bem-sucedidas por dia (UTC) no servidor. |
+| `DAILY_IMAGE_REQUESTS_PER_USER` | 15 | Imagens geradas por dia (UTC) por navegador. |
+| `DAILY_IMAGE_REQUESTS_GLOBAL` | 60 | Imagens geradas por dia (UTC) no servidor. |
+| `DAILY_SUPPORT_PER_HOUR` | 3 | Mensagens de suporte por hora (janela móvel) por navegador. Há também um limite fixo de 2 por minuto. |
+| `MAX_CONCURRENCY` | 2 | Chamadas simultâneas aos provedores de IA. |
+| `MAX_INFLIGHT_PER_CLIENT` | 2 | Solicitações simultâneas por navegador. |
+| `MAX_OUTPUT_TOKENS` | 2048 | Limite de tokens de saída pedido ao modelo. |
+| `MAX_INPUT_CHARS` | 6000 | Tamanho máximo de uma mensagem de chat. |
+| `MAX_IMAGE_PROMPT_CHARS` | 800 | Tamanho máximo da descrição de imagem. |
+| `HISTORY_MAX_MESSAGES` / `HISTORY_MAX_CHARS` | 12 / 12000 | Histórico enviado ao modelo (mensagens mais recentes). |
+| `MAX_CONVERSATIONS_PER_USER` | 100 | Conversas mantidas por navegador (as mais antigas são removidas). |
+| `CHAT_TIMEOUT_SECONDS` / `IMAGE_TIMEOUT_SECONDS` | 45 / 120 | Tempo máximo de espera por resposta. |
+| `MAX_RETRIES_PER_CANDIDATE` | 1 | Nova tentativa automática por candidato em erro transitório (0 a 3). |
+| `RETRY_DELAY_SECONDS` | 0.6 | Espera antes da nova tentativa. |
+| `COOLDOWN_MIN_SECONDS` / `COOLDOWN_MAX_SECONDS` | 20 / 3600 | Faixa do tempo de espera após cota esgotada (o app usa o tempo sugerido pelo provedor quando existe). |
+
+Os limites diários contam apenas requisições **bem-sucedidas** desde a meia-noite UTC; falhas de cota ou validação não consomem sua cota diária do app. Limites por minuto usam uma janela deslizante em memória (reiniciam se o servidor reiniciar).
+
+### E-mail / Suporte (opcional)
+
+| Variável | Descrição |
+| --- | --- |
+| `SMTP_HOST` | Servidor SMTP (ex.: `smtp.gmail.com`). |
+| `SMTP_PORT` | Porta (padrão `587`). |
+| `SMTP_USER` | Usuário/e-mail da conta que envia. |
+| `SMTP_PASSWORD` | Senha de app do Gmail (não é a senha normal da conta). |
+| `SMTP_FROM` | Remetente (padrão igual a `SMTP_USER`). |
+| `SUPPORT_TO_EMAIL` | E-mail que recebe os tickets. |
+| `SMTP_USE_TLS` | `true` (padrão) usa STARTTLS; `false` para servidor sem TLS. |
+
+Sem essas variáveis o formulário continua funcionando: o ticket é gravado no banco com um protocolo (`#N`) e a interface avisa claramente que o e-mail **não** foi enviado.
+
+### Outros
+
+| Variável | Descrição |
+| --- | --- |
+| `JARVIS_SYSTEM_PROMPT` | Substitui o prompt de sistema padrão (opcional). |
+| `PROXY_HEADERS` | `1`/`true` para confiar em `X-Forwarded-*` de um proxy reverso (use com `FORWARDED_ALLOW_IPS`, padrão `127.0.0.1`). |
+| `SMTP_TIMEOUT_SECONDS` | Tempo máximo de conexão SMTP (padrão 20). |
+
+---
+
+## 6. Como testar
+
+### 6.1 Testes automatizados (sem rede, sem gastar cota)
+
+Na pasta `jarvis-ai`, com o ambiente virtual ativado:
+
+```powershell
+python -m pytest -q
+```
+
+Os testes usam provedores falsos e cobrem: bloqueio de acesso e login, cookies, limite de tentativas, cabeçalhos de segurança, chat e histórico, fallback entre provedores, retry único em erro transitório, mensagem exata de cota esgotada, erros de conteúdo/autenticação, limites por minuto e diários, isolamento entre navegadores, imagens (sucesso, fallback, cota, bytes inválidos, download e exclusão), Pollinations (sucesso, limite gratuito 402 com `retry_after`, mapeamento de erros, fallback Gemini → Pollinations e ativação/desativação), suporte (gravado, enviado, falha de SMTP e limite) e o roteador (cooldowns, ordem de candidatos, classificação de erros, concorrência). Nenhum teste automatizado comum acessa a internet.
+
+Os testes ao vivo são **opcionais** e gastam cota real do provedor configurado no `.env`:
+
+```powershell
+$env:RUN_LIVE_TESTS = "1"; python -m pytest -q tests/test_live.py
+```
+
+### 6.2 Checklist manual pela interface
+
+1. **Login:** abra `http://127.0.0.1:8000`, digite um código errado (deve recusar) e depois o código do `.env`.
+2. **Chat:** envie "Olá, JARVIS!". A resposta deve aparecer em Markdown; o rodapé mostra provedor, modelo, tempo e tokens medidos (ou "uso não informado pelo provedor").
+3. **Histórico:** a conversa aparece na barra lateral; recarregue a página (continua logado e a conversa é restaurada); crie um "Novo chat"; abra e exclua conversas.
+4. **Voz:** toque em "Ouvir" em uma resposta e depois em "Parar" (ou no botão "Parar leitura" no painel). Abra as Configurações, escolha voz/velocidade e clique em "Testar voz". Toque no microfone (Chrome/Edge) e fale; o texto é transcrito para o campo — revise e envie.
+5. **Configurações:** confira modelo selecionado, uso do dia, saúde dos provedores e "Sair".
+6. **Imagens:** descreva uma cena e clique em "Gerar imagem". Se o provedor tiver cota, a imagem aparece, fica na galeria e pode ser baixada/excluída. Sem cota, deve aparecer um erro específico de imagem (não uma imagem falsa).
+7. **Suporte:** abra o FAQ e envie o formulário. Sem SMTP, deve dizer que o ticket foi registrado com protocolo, mas que o e-mail não foi encaminhado. Com SMTP configurado, o texto só pode dizer "enviada" após aceite real do servidor.
+8. **Celular:** reduza a janela ou abra no celular; o menu vira gaveta e o layout se adapta sem rolagem horizontal.
+
+---
+
+## 7. Geração de imagens: como funciona e cotas reais
+
+A geração é **real** e nada é simulado: o JARVIS envia a descrição ao provedor, valida os bytes mágicos da imagem recebida (PNG/JPEG/WebP) e só então salva em `data/generated/`. A interface só exibe a imagem depois disso.
+
+### O que acontece com a configuração atual (chave gratuita do Gemini)
+
+O chat do Gemini funciona, mas os modelos de imagem do Google (`gemini-3.1-flash-image`, `gemini-3.1-flash-lite-image`, `gemini-3-pro-image`, `gemini-2.5-flash-image`, etc.) responderam `429 RESOURCE_EXHAUSTED` com `limit: 0` no plano gratuito — **não há cota gratuita de imagem nessa conta**. Em vez de falhar ou fingir, o JARVIS:
+
+1. tenta o Gemini (erro de cota; o provedor entra em espera por cerca de 1 hora, usando o tempo sugerido pelo próprio Google);
+2. cai automaticamente para o **Pollinations** (`pollinations · flux`), que não precisa de chave e devolve uma imagem real gerada por difusão;
+3. se o Pollinations também estiver no limite, devolve `429 image_quota_exhausted` com a mensagem específica de imagem e a estimativa de espera (`retry_after`).
+
+**Teste real feito no desenvolvimento:** a descrição "Um farol solitário em um costão rochoso ao pôr do sol…" gerou em ~6,8 s um JPEG 768x768 válido, salvo, exibido e baixável. A chamada imediata seguinte (mesma rede) recebeu `429` com `retry_after` de ~40 s, coerente com o limite gratuito. A resposta também mostra "fallback usado" e a lista de tentativas (Gemini: cota; Pollinations: ok).
+
+### Limites e características do Pollinations gratuito
+
+- **1 imagem a cada 45 segundos por rede** (limite do próprio Pollinations, compartilhado por todos os usuários do JARVIS na mesma rede/servidor). Respeite o tempo indicado na mensagem de erro.
+- Entrega em torno de **768x768** e pode incluir uma **pequena marca d'água** "pollinations.ai" no canto.
+- É um **serviço público de terceiros**: a descrição da imagem é enviada a `image.pollinations.ai`. Não envie conteúdo sensível. Ele pode mudar de regras ou ficar indisponível sem aviso; por isso existe `POLLINATIONS_ENABLED=false`.
+- Sem a variável no `.env`, ele fica **ativo por padrão**. Para desligar: `POLLINATIONS_ENABLED=false` e reinicie o servidor.
+- Modelo configurável em `POLLINATIONS_IMAGE_MODEL` (padrão `flux`).
+
+### Preferindo um provedor pago ou com cota
+
+- **Gemini com faturamento/cota habilitada:** ative o faturamento no projeto do Google AI Studio ou use uma conta com cota para o modelo de imagem; mantenha `GEMINI_IMAGE_MODEL` definido. Ele é sempre tentado antes do Pollinations.
+- **OpenAI (ou endpoint compatível):** configure `OPENAI_API_KEY` + `OPENAI_IMAGE_MODEL` (ou `CUSTOM_BASE_URL`, `CUSTOM_API_KEY` e `CUSTOM_IMAGE_MODEL`). Ficam antes do Pollinations na ordem padrão; o fallback só chega ao Pollinations se todos os anteriores falharem.
+- **Desativar imagens por completo:** `POLLINATIONS_ENABLED=false`, `GEMINI_IMAGE_MODEL=` (vazio) e nenhum `*_IMAGE_MODEL` em outro provedor. A interface mostrará que o serviço não está configurado.
+
+### Onde ficam as imagens
+
+Imagens geradas ficam em `data/generated/` (ignorado pelo git) e só podem ser vistas/excluídas pelo mesmo navegador que as criou. O uso de imagens (quantidade, provedor, modelo, tempo) entra no painel de uso; tokens só são somados quando o provedor os informa (o Pollinations não informa).
+
+---
+
+## 8. Voz no navegador
+
+- A voz é 100% do navegador (Web Speech API), sem chaves ou custo de API.
+- **Leitura (TTS):** `speechSynthesis`, com vozes instaladas no sistema/navegador, velocidade ajustável, leitura em trechos e botão de parar. Se não houver vozes ou síntese, a interface avisa e o texto continua disponível.
+- **Microfone (STT):** `SpeechRecognition`/`webkitSpeechRecognition` (Chrome e Edge no desktop e Android; Safari com suporte parcial). O áudio é processado pelo navegador. **Precisa de contexto seguro**: `http://localhost`/`http://127.0.0.1` ou `https://`. Em `http://` com IP de rede, o microfone não é liberado pelo navegador — a interface mostra um aviso e você pode digitar normalmente.
+- O JARVIS **não envia** a fala automaticamente: a transcrição vai para o campo de texto para revisão.
+- Firefox tem suporte limitado a reconhecimento de fala; a leitura por voz costuma funcionar. Nesses casos o app degrada com aviso, sem quebrar.
+
+---
+
+## 9. Suporte por e-mail (Gmail)
+
+1. Na conta Google que vai enviar, ative a **verificação em duas etapas**.
+2. Gere uma **Senha de App** (Conta Google → Segurança → Senhas de app). Use essa senha de 16 caracteres em `SMTP_PASSWORD`; **não** use a senha normal da conta.
+3. No `.env`:
+
+   ```env
+   SMTP_HOST=smtp.gmail.com
+   SMTP_PORT=587
+   SMTP_USER=seu.email@gmail.com
+   SMTP_PASSWORD=sua_senha_de_app
+   SMTP_FROM=seu.email@gmail.com
+   SUPPORT_TO_EMAIL=seu.email@gmail.com
+   SMTP_USE_TLS=true
+   ```
+
+4. Reinicie o servidor. O rodapé do formulário muda para indicar que o e-mail está configurado.
+
+Comportamento do endpoint `POST /api/support`:
+
+- `status: "sent"` e `email_sent: true` **somente** depois que o servidor SMTP aceita a mensagem.
+- `status: "email_failed"` e `email_sent: false` se o SMTP recusar (o ticket é mantido no banco com o erro, visível apenas no servidor; a interface não diz "enviada").
+- `status: "stored"` e `email_sent: false` se o SMTP não estiver configurado.
+- O erro técnico do SMTP fica salvo só no banco local; a resposta à interface é genérica e segura.
+- Limite: `DAILY_SUPPORT_PER_HOUR` mensagens por hora por navegador e tamanho máximo de 120 caracteres no assunto e 4.000 na mensagem.
+
+---
+
+## 10. Segurança e privacidade
+
+- **Código de acesso:** com `JARVIS_ACCESS_CODE` definido, todas as rotas `/api/*` (exceto `/api/health` e `/api/auth/*`) exigem um cookie de sessão `jarvis_session` assinado (HMAC-SHA256), `HttpOnly`, `SameSite=Lax` e `Secure` quando a requisição é HTTPS (direta ou via proxy). A sessão dura 14 dias; "Sair" a apaga.
+- **Modo local:** sem `JARVIS_ACCESS_CODE`, apenas requisições diretas de loopback (`127.0.0.1`/`::1`) sem cabeçalhos de proxy são autenticadas. Qualquer acesso remoto recebe a orientação para configurar o código — **nunca publique sem `JARVIS_ACCESS_CODE`.**
+- **Limite de login:** tentativas por IP limitadas (`LOGIN_RATE_LIMIT_PER_10MIN`), com resposta `429` e `Retry-After`.
+- **Isolamento por navegador:** cada navegador recebe um cookie `jarvis_client` assinado; conversas, imagens e cotas diárias são isoladas por ele. Conhecer o ID de uma conversa ou imagem de outro navegador não permite acessá-la.
+- **Validação:** todos os corpos passam por Pydantic com limites de tamanho e padrões; o corpo bruto é limitado a 64 KB (HTTP 413 acima disso); mensagens e prompts são normalizados.
+- **Cabeçalhos:** `Content-Security-Policy` restritiva (sem scripts/estilos inline), `X-Content-Type-Options`, `X-Frame-Options: DENY`, `Referrer-Policy`, `Permissions-Policy`, `Cross-Origin-Opener-Policy`; respostas de API com `Cache-Control: no-store`.
+- **Sem vazamento de segredos:** chaves ficam só no `.env` do backend; o frontend não as recebe; erros de provedores são sanitizados antes de aparecer na interface, no painel de status ou nos logs (chaves, tokens e cabeçalhos conhecidos são redigidos).
+- **Arquivos gerados:** o nome vem de um UUID e o tipo é detectado pelos bytes reais (PNG/JPEG/WebP); o download usa apenas o nome de arquivo interno, sem caminhos fornecidos pelo usuário.
+- **Documentação interativa desativada:** `/docs`, `/redoc` e `/openapi.json` retornam 404.
+- **Dados:** tudo fica em `data/jarvis.db` e `data/generated/` no servidor; não há telemetria externa além das chamadas aos provedores de IA, ao SMTP configurado e, quando nenhum outro provedor de imagem consegue gerar, ao Pollinations (`image.pollinations.ai`), que recebe apenas a descrição da imagem.
+
+### Antes de publicar (obrigatório)
+
+1. Defina `JARVIS_ACCESS_CODE` forte (frase longa ou senha aleatória) e `JARVIS_SECRET_KEY` aleatória de 64 caracteres hex.
+2. Sirva por **HTTPS** (proxy reverso ou plataforma) para proteger código, cookies e microfone.
+3. Atrás de proxy reverso, rode com `PROXY_HEADERS=1` e `FORWARDED_ALLOW_IPS` apontando para o IP do proxy (ex.: `127.0.0.1`), para que IP real e HTTPS sejam reconhecidos corretamente.
+4. Não versione o `.env`; em plataformas, cadastre as variáveis no painel de segredos.
+5. Use **um único worker/processo** (o padrão do `run.py`): os limitadores por minuto e o SQLite são locais ao processo.
+
+---
+
+## 11. Publicação (como colocar no ar)
+
+> Esta seção é um guia. O projeto **ainda não foi publicado** por quem o desenvolveu; escolha uma das opções abaixo.
+
+### Opção A — Docker (qualquer servidor ou plataforma)
+
+O `Dockerfile` já embute o app, expõe a porta 8000 e usa `/app/data` como volume. O `docker-entrypoint.py` inicia como root apenas para ajustar o dono do volume persistente montado pela plataforma e logo reduz privilégios para o usuário sem privilégios `jarvis` antes de executar o servidor.
+
+```bash
+cd jarvis-ai
+docker build -t jarvis-ai .
+docker run -d --name jarvis-ai -p 8000:8000 \
+  --env-file .env \
+  -e HOST=0.0.0.0 \
+  -v jarvis_data:/app/data \
+  --restart unless-stopped \
+  jarvis-ai
+```
+
+- O volume `jarvis_data` preserva banco, imagens e (se você não definir `JARVIS_SECRET_KEY` no ambiente) as sessões.
+- Se houver um proxy reverso **na frente** do contêiner (Nginx, Traefik, Caddy), acrescente `-e PROXY_HEADERS=1 -e FORWARDED_ALLOW_IPS=<IP-ou-sub-rede-do-proxy>`; sem proxy, não ative `PROXY_HEADERS`.
+- O `.dockerignore` impede que `.env`, `data/` e testes entrem na imagem.
+- O `docker build` não foi executado no ambiente de desenvolvimento (Docker não estava instalado); o `Dockerfile` segue o mesmo comando de inicialização validado localmente (`python run.py`).
+
+### Opção B — Render (recomendado, com `render.yaml`)
+
+O projeto inclui um **Blueprint** (`render.yaml`) que já configura o serviço Docker, o health check, as variáveis não secretas, o `JARVIS_SECRET_KEY` gerado aleatoriamente pela plataforma e um **disco persistente de 1 GB** montado em `/app/data` (plano Starter). O `docker-entrypoint.py` ajusta o dono desse disco para o usuário `jarvis` antes de iniciar o app.
+
+1. Envie o projeto para um repositório **privado** no GitHub (o `.gitignore` já protege `.env` e `data/`).
+2. No Render, clique em **New → Blueprint**, conecte o repositório e aplique o blueprint.
+3. Quando o Render pedir os valores das variáveis marcadas com `sync: false`, informe:
+   - `JARVIS_ACCESS_CODE`: seu código de acesso (o mesmo do `.env` ou um novo);
+   - `GEMINI_API_KEY`: sua chave do Google AI Studio.
+   - `JARVIS_SECRET_KEY` é gerado automaticamente pelo Render; não precisa preencher.
+4. **Custo e alternativas:** o plano Starter + disco de 1 GB são cobrados pelo Render (confira os preços atuais no site; o disco exige plano pago). Para um teste **gratuito**, troque `plan: starter` por `plan: free` e remova o bloco `disk` do `render.yaml` — o sistema de arquivos gratuito é efêmero, então conversas e imagens somem a cada deploy ou reinício (as sessões continuam válidas porque `JARVIS_SECRET_KEY` é fixa).
+5. Não defina `PORT` manualmente: a plataforma injeta a porta e o `run.py` a lê. Não use mais de uma instância/worker: o SQLite e os limitadores são locais ao processo.
+6. Depois do deploy, acesse o endereço `https://<nome>.onrender.com`, entre com o código de acesso e faça o checklist pós-publicação abaixo.
+
+> Alternativa sem Blueprint: crie um **Web Service** manualmente com **Runtime: Docker**, **Health Check Path: `/api/health`** e cadastre as variáveis do `.env` mais `HOST=0.0.0.0`, `PROXY_HEADERS=1`, `FORWARDED_ALLOW_IPS=*`, `JARVIS_DATA_DIR=/app/data` e `JARVIS_SECRET_KEY` fixa. Adicione um **Persistent Disk** em `/app/data`.
+
+### Opção C — Railway
+
+1. Crie um projeto a partir do repositório; o Railway detecta o `Dockerfile` automaticamente (ou configure o comando de start `python run.py`).
+2. Cadastre as variáveis do `.env` nas configurações do serviço; `HOST=0.0.0.0` e `PROXY_HEADERS=1`. O Railway injeta `PORT`.
+3. Anexe um **Volume** montado em `/app/data` para persistir banco e imagens (sem volume, os dados somem a cada deploy).
+4. Gere o domínio público e acesse com o código de acesso.
+
+### Opção D — VPS Linux (Ubuntu/Debian) com Nginx + HTTPS
+
+```bash
+# 1) Usuário de serviço, código e ambiente
+sudo useradd --system --create-home --shell /usr/sbin/nologin jarvis
+sudo mkdir -p /opt/jarvis-ai && sudo chown jarvis:jarvis /opt/jarvis-ai
+# envie a pasta jarvis-ai (sem .env, .venv e data) para /opt/jarvis-ai
+sudo -u jarvis bash -c 'cd /opt/jarvis-ai && python3 -m venv .venv && .venv/bin/pip install -r requirements.txt && cp .env.example .env'
+sudo -u jarvis nano /opt/jarvis-ai/.env   # preencha as chaves, o código de acesso e o SMTP
+```
+
+O `.env` não precisa de `HOST`/`PORT`: o systemd define `HOST=127.0.0.1` e `PORT=8000` (veja abaixo). Rode o app atrás do Nginx com um serviço systemd (`/etc/systemd/system/jarvis-ai.service`):
+
+```ini
+[Unit]
+Description=JARVIS AI
+After=network.target
+
+[Service]
+User=jarvis
+Group=jarvis
+WorkingDirectory=/opt/jarvis-ai
+EnvironmentFile=/opt/jarvis-ai/.env
+Environment=HOST=127.0.0.1
+Environment=PORT=8000
+Environment=PROXY_HEADERS=1
+Environment=FORWARDED_ALLOW_IPS=127.0.0.1
+ExecStart=/opt/jarvis-ai/.venv/bin/python run.py
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target
+```
+
+```bash
+sudo systemctl daemon-reload && sudo systemctl enable --now jarvis-ai
+```
+
+Nginx (`/etc/nginx/sites-available/jarvis-ai`) + HTTPS com Certbot:
+
+```nginx
+server {
+    listen 80;
+    server_name seu-dominio.com;
+
+    client_max_body_size 1m;
+
+    location / {
+        proxy_pass http://127.0.0.1:8000;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_read_timeout 180s;
+    }
+}
+```
+
+```bash
+sudo ln -s /etc/nginx/sites-available/jarvis-ai /etc/nginx/sites-enabled/
+sudo nginx -t && sudo systemctl reload nginx
+sudo apt install certbot python3-certbot-nginx
+sudo certbot --nginx -d seu-dominio.com
+```
+
+- O `proxy_read_timeout 180s` cobre a geração de imagens (até 120s no backend).
+- Com HTTPS, o microfone funciona no navegador e os cookies saem com `Secure` automaticamente.
+- Faça backup de `data/` (ou do volume) — é lá que ficam conversas, imagens e tickets.
+
+### Checklist pós-publicação
+
+- [ ] `https://seu-endereco/api/health` responde `{"status":"ok",...}`.
+- [ ] Sem cookie de sessão, `GET /api/status` responde `401`.
+- [ ] Login com o código funciona e o cookie aparece como `HttpOnly`/`Secure`.
+- [ ] Uma mensagem de chat real responde e mostra uso medido quando informado.
+- [ ] O painel de configurações mostra os provedores configurados corretamente e não exibe chaves.
+- [ ] Imagens: com um provedor de imagem com cota, gera e baixa; sem cota, mostra o erro específico.
+- [ ] Suporte: ticket aparece no banco e e-mail chega (se SMTP configurado).
+- [ ] Logs do servidor não contêm chaves nem o `.env`.
+
+---
+
+## 12. Erros comuns e solução
+
+| Sintoma | Causa provável | Solução |
+| --- | --- | --- |
+| `401 unauthorized` em todas as rotas | Sem login ou cookie de sessão inválido/expirado. | Faça login novamente. Se reiniciou o servidor sem `JARVIS_SECRET_KEY`, as sessões antigas caem: defina uma chave fixa. |
+| `503 access_not_configured` no navegador | `JARVIS_ACCESS_CODE` vazio e acesso não é local direto (ou há cabeçalho de proxy). | Defina `JARVIS_ACCESS_CODE` no `.env` (obrigatório para publicar) e reinicie. |
+| `429 too_many_attempts` no login | Muitas tentativas erradas por IP. | Aguarde o tempo indicado em `Retry-After` (até 10 minutos) ou reinicie o servidor localmente. |
+| Chat retorna `429 quota_exhausted` com a mensagem longa de cotas | Todos os provedores configurados estão sem cota ou em espera. | Aguarde a renovação ou configure outro provedor com cota (`OPENAI_API_KEY`, `GROQ_API_KEY`, etc.) e reinicie. |
+| `503 ai_not_configured` no chat | Nenhum provedor de chat configurado (chave ausente ou provedor só de imagem). | Preencha `GEMINI_API_KEY` (ou outro) no `.env` e reinicie. |
+| `503 provider_auth_failed` / `image_auth_failed` | Chave inválida, revogada ou modelo indisponível para a conta. | Confira a chave e o nome do modelo no `.env`; teste a chave no provedor. |
+| Resposta do chat cita "modelo não encontrado" / 404 de modelo | Modelo descontinuado ou nome incorreto (ex.: modelos antigos 2.5 do Gemini podem não estar disponíveis para contas novas). | Use o modelo padrão do `.env.example` (`gemini-3.5-flash-lite`) ou escolha outro no seletor de modelos. |
+| Imagem retorna `429 image_quota_exhausted` | Todos os provedores de imagem sem cota ou em espera: Gemini grátis com `limit: 0` e Pollinations no intervalo gratuito (1 imagem a cada 45 s por rede). | Aguarde o `retry_after` indicado (até ~45 s para o Pollinations) e tente de novo; para gerar sem intervalo, habilite cota no Gemini ou configure `OPENAI_IMAGE_MODEL`/`CUSTOM_IMAGE_MODEL`. |
+| Imagem retorna `503 image_unavailable` | Serviços de imagem temporariamente indisponíveis ou rede sem acesso a `image.pollinations.ai` (e sem outro provedor de imagem com cota). | Verifique a conexão de saída do servidor, tente novamente em instantes ou configure outro provedor de imagem. |
+| Imagem não sai do Pollinations ou não quero usar serviço de terceiros | `POLLINATIONS_ENABLED=true` (padrão) e nenhum provedor de imagem anterior com cota. | Defina `POLLINATIONS_ENABLED=false` e configure um provedor próprio (Gemini com cota/OpenAI-compatível). |
+| `503 image_not_configured` | Nenhum provedor com modelo de imagem habilitado (inclusive com `POLLINATIONS_ENABLED=false`). | Defina `GEMINI_IMAGE_MODEL`, um `*_IMAGE_MODEL` de outro provedor ou reative `POLLINATIONS_ENABLED=true`. |
+| `502 invalid_image` | O provedor respondeu algo que não era imagem válida. | Tente novamente; se persistir, troque de modelo/provedor de imagem. |
+| Resposta sem contagem de tokens | O provedor não retornou metadados de uso. | É apenas informativo: a resposta é válida, o app não inventa contadores e não soma tokens nesse caso. |
+| Botão do microfone desabilitado ou "não suportado" | Navegador sem `SpeechRecognition` (ex.: Firefox) ou página em `http://` fora de localhost. | Use Chrome/Edge em `localhost` ou publique com HTTPS; digite o texto como alternativa. |
+| Nenhuma voz na leitura | Sistema sem vozes instaladas ou síntese bloqueada pelo navegador. | Instale vozes/idiomas no sistema, interaja com a página antes de ouvir (política de autoplay) ou use outro navegador. |
+| Suporte: "e-mail ainda não está configurado" | Variáveis `SMTP_*`/`SUPPORT_TO_EMAIL` ausentes. | Configure o Gmail com Senha de App (seção 9) e reinicie. O ticket já ficou registrado no banco. |
+| Suporte: "falhou ao enviar o e-mail" | Credenciais SMTP erradas, senha normal em vez de Senha de App, TLS/porta incorretos ou rede bloqueando. | Verifique `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_PORT` (587 com `SMTP_USE_TLS=true`) e veja o erro salvo no ticket (tabela `support_tickets`, campo `email_error`). |
+| "Endereço já em uso" ao iniciar | Porta 8000 ocupada. | `$env:PORT="8001"; python run.py` ou encerre o processo anterior. |
+| Interface pede login mesmo com o código certo | `.env` não foi recarregado (servidor antigo) ou `JARVIS_ACCESS_CODE` tem espaços. | Reinicie o servidor; evite espaços/aspas desnecessárias no valor. |
+| Quero começar do zero | Dados de teste em `data/`. | Pare o servidor e apague `data/jarvis.db*` e `data/generated/`. |
+
+Logs: o servidor registra início, provedores configurados, erros tratados e requisições HTTP no console (Uvicorn). Eventos de falha dos provedores (com mensagem sanitizada) ficam na tabela `events` do SQLite.
+
+---
+
+## 13. Resumo da API (somente para manutenção)
+
+Todas as respostas de erro seguem `{"error": {"code": "...", "message": "...", "retry_after"?: número, "details"?: [...]}}`.
+
+| Método e rota | Acesso | Função |
+| --- | --- | --- |
+| `GET /api/health` | Público | Verificação de saúde. |
+| `GET /api/auth/status` | Público | Diz se o acesso é exigido e se a sessão é válida. |
+| `POST /api/auth/login` | Público (limitado) | `{"code": "..."}` → cria cookie `jarvis_session`. |
+| `POST /api/auth/logout` | Público | Apaga a sessão. |
+| `GET /api/status` | Sessão | Provedores, serviços, limites, uso medido do dia. |
+| `GET /api/models` | Sessão | Modelos de chat e imagem disponíveis por provedor. |
+| `POST /api/chat` | Sessão | `{"message", "conversation_id"?, "provider"?, "model"?}`. |
+| `GET /api/conversations` | Sessão | Lista conversas do navegador. |
+| `GET/PATCH/DELETE /api/conversations/{id}` | Sessão | Detalhe, renomear (`{"title"}`), excluir. |
+| `POST /api/images` | Sessão | `{"prompt"}` → gera imagem real. |
+| `GET /api/images` | Sessão | Galeria do navegador. |
+| `GET /api/images/{id}/file` | Sessão | Entrega o arquivo (`?download=1` força download). |
+| `DELETE /api/images/{id}` | Sessão | Exclui registro e arquivo. |
+| `POST /api/support` | Sessão | `{"subject", "message", "email"?}` → registra ticket e tenta enviar por SMTP. |
+
+A documentação interativa (`/docs`, `/openapi.json`) fica desativada de propósito.
+
+---
+
+## 14. Limitações conhecidas
+
+- **Sem streaming:** a resposta chega completa; a interface mostra indicador de digitação e aviso de demora.
+- **SQLite + limitadores em memória:** feitos para um único processo. Para várias instâncias seria necessário banco externo e limitadores compartilhados.
+- **Dados por navegador:** o histórico fica vinculado ao cookie `jarvis_client`; limpar cookies ou trocar de navegador/dispositivo equivale a um novo usuário (sem login nominal de conta).
+- **Imagens dependem do provedor:** a chave gratuita do Gemini usada no desenvolvimento não tem cota para modelos de imagem; o app então usa o Pollinations gratuito, com limite de 1 imagem a cada 45 s por rede, até 768x768 e possível marca d'água. Geração sem essas restrições exige habilitar cota no Gemini ou configurar outro provedor de imagem.
+- **Voz depende do navegador:** qualidade, vozes e disponibilidade de reconhecimento variam entre Chrome, Edge, Safari e Firefox/dispositivo.
+- **Sem busca na internet:** o modelo responde apenas com o conhecimento dele e o histórico da conversa.
+- **E-mail depende do SMTP:** sem configuração válida, os tickets ficam só no banco local.
+
+---
+
+## 15. Créditos
+
+**JARVIS AI — Criado por Daniel.** Interface inspirada no estilo visual do projeto `elite-motors` (preto, vermelho e branco; fontes Syne, Manrope e JetBrains Mono locais).
+
+Dependências principais: FastAPI, Uvicorn, google-genai, openai, httpx, python-dotenv, pytest.

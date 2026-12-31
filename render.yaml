@@ -1,0 +1,48 @@
+# Blueprint do Render para o JARVIS AI (https://render.com/docs/blueprint-spec).
+#
+# Como usar: New > Blueprint > conecte o repositório privado do GitHub.
+# O Render lê este arquivo e pede os valores das variáveis marcadas com
+# "sync: false" (segredos nunca ficam no Git).
+#
+# O plano Starter + disco de 1 GB são cobrados pelo Render; o disco persistente
+# é o que mantém conversas, imagens e tickets entre deploys/reinícios.
+# Para testar de graça: troque "plan" para "free" e remova o bloco "disk"
+# (os dados serão apagados a cada deploy ou reinício do serviço).
+
+services:
+  - type: web
+    name: jarvis-ai
+    runtime: docker
+    plan: starter
+    region: oregon
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /api/health
+    autoDeploy: true
+    disk:
+      name: jarvis-data
+      mountPath: /app/data
+      sizeGB: 1
+    envVars:
+      - key: HOST
+        value: 0.0.0.0
+      - key: JARVIS_DATA_DIR
+        value: /app/data
+      - key: PROXY_HEADERS
+        value: "1"
+      - key: FORWARDED_ALLOW_IPS
+        value: "*"
+      - key: JARVIS_SECRET_KEY
+        generateValue: true
+      - key: JARVIS_ACCESS_CODE
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: GEMINI_MODEL
+        value: gemini-3.5-flash-lite
+      - key: GEMINI_IMAGE_MODEL
+        value: gemini-3.1-flash-image
+      - key: POLLINATIONS_ENABLED
+        value: "true"
+      - key: POLLINATIONS_IMAGE_MODEL
+        value: flux
