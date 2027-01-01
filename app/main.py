@@ -11,10 +11,11 @@ from typing import Any
 
 from fastapi import Depends, FastAPI, Request, Response
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from . import android_app
 from .config import STATIC_DIR, Settings, utc_day_start
 from .db import Database
 from .providers import build_providers
@@ -86,8 +87,8 @@ SECURITY_HEADERS = {
     "Cross-Origin-Opener-Policy": "same-origin",
     "Content-Security-Policy": (
         "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; "
-        "font-src 'self'; connect-src 'self'; media-src 'self' blob:; object-src 'none'; "
-        "base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
+        "font-src 'self'; connect-src 'self'; media-src 'self' blob:; manifest-src 'self'; "
+        "object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
     ),
 }
 
@@ -809,6 +810,45 @@ def create_app(settings: Settings | None = None, providers: list | None = None) 
     async def privacy():
         return FileResponse(
             STATIC_DIR / "privacidade.html", media_type="text/html", headers={"Cache-Control": "no-cache"}
+        )
+
+    # ------------------------------------------------------------------ PWA / app Android (TWA)
+    @app.get("/manifest.webmanifest", include_in_schema=False)
+    async def web_manifest():
+        return FileResponse(
+            STATIC_DIR / "manifest.webmanifest",
+            media_type="application/manifest+json",
+            headers={"Cache-Control": "no-cache"},
+        )
+
+    @app.get("/.well-known/assetlinks.json", include_in_schema=False)
+    async def android_assetlinks():
+        # Digital Asset Links: prova que o app Android (com a chave de assinatura
+        # configurada) é dono deste domínio; é o que faz o TWA abrir em tela cheia.
+        return JSONResponse(
+            android_app.assetlinks(),
+            media_type="application/json",
+            headers={"Cache-Control": "public, max-age=3600"},
+        )
+
+    @app.get("/app", include_in_schema=False)
+    async def android_app_page():
+        template = (STATIC_DIR / "app.html").read_text(encoding="utf-8")
+        return HTMLResponse(
+            android_app.render_app_page(template, android_app.apk_info()),
+            headers={"Cache-Control": "no-cache"},
+        )
+
+    @app.get("/download/android", include_in_schema=False)
+    async def download_android_apk():
+        info = android_app.apk_info()
+        if info is None:
+            raise AppError(404, "apk_not_found", "O aplicativo Android ainda não está disponível para download.")
+        return FileResponse(
+            info["path"],
+            media_type=android_app.APK_MEDIA_TYPE,
+            filename=info["filename"],
+            headers={"Cache-Control": "no-cache", "X-Checksum-SHA256": info["sha256"]},
         )
 
     return app

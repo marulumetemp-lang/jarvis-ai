@@ -8,9 +8,15 @@
   <meta name="color-scheme" content="dark">
   <title>JARVIS AI — Criado por Daniel</title>
   <link rel="icon" type="image/svg+xml" href="/static/img/favicon.svg">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="apple-touch-icon" href="/static/img/apple-touch-icon.png">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="JARVIS AI">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <link rel="stylesheet" href="/static/fonts/fonts.css">
-  <link rel="stylesheet" href="/static/css/style.css?v=20270101-6">
-  <script src="/static/js/app.js?v=20270101-6" defer></script>
+  <link rel="stylesheet" href="/static/css/style.css?v=20270101-7">
+  <script src="/static/js/app.js?v=20270101-7" defer></script>
 </head>
 <body>
 
@@ -45,6 +51,7 @@
     <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7-10-7-10-7z"/><circle cx="12" cy="12" r="3"/></symbol>
     <symbol id="i-chevron" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></symbol>
     <symbol id="i-paperclip" viewBox="0 0 24 24"><path d="M21.4 11.1l-9.2 9.2a6 6 0 0 1-8.5-8.5l9.5-9.5a4 4 0 0 1 5.7 5.7l-9.5 9.5a2 2 0 0 1-2.8-2.8l8.5-8.5"/></symbol>
+    <symbol id="i-app" viewBox="0 0 24 24"><rect x="6.5" y="2.5" width="11" height="19" rx="2.6"/><path d="M11 18.2h2M12 6v6.4M9.4 10l2.6 2.6 2.6-2.6"/></symbol>
     <symbol id="i-google" viewBox="0 0 48 48">
       <path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.3 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.9 1.2 8 3.1l5.7-5.7C34.1 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.4-.4-3.5z"/>
       <path fill="#FF3D00" d="M6.3 14.7l6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.9 1.2 8 3.1l5.7-5.7C34.1 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/>
@@ -121,6 +128,9 @@
             <span id="sysSub">Conectando ao servidor…</span>
           </div>
         </div>
+        <a class="btn btn-glass btn-block" href="/app">
+          <svg class="icon"><use href="#i-app"/></svg><span>Baixar app Android</span>
+        </a>
         <button class="btn btn-glass btn-block" id="openSettingsSide" type="button">
           <svg class="icon"><use href="#i-settings"/></svg><span>Configurações</span>
         </button>
@@ -147,6 +157,9 @@
           <span class="status-pill" id="servicePill" title="Estado dos serviços de IA" role="status" aria-live="polite">
             <i></i><span class="status-pill-full" id="servicePillText">Verificando…</span><span class="status-pill-short" id="servicePillShort">Verificando</span>
           </span>
+          <a class="icon-btn" href="/app" aria-label="Baixar app para Android" title="Baixar app para Android">
+            <svg class="icon"><use href="#i-app"/></svg>
+          </a>
           <button class="icon-btn" id="settingsBtn" type="button" aria-label="Abrir configurações">
             <svg class="icon"><use href="#i-settings"/></svg>
           </button>
@@ -626,6 +639,9 @@
           <svg class="icon"><use href="#i-lock"/></svg><span id="gateSubmitLabel">Entrar</span>
         </button>
       </form>
+      <a class="btn btn-glass btn-lg btn-block gate-app-link" href="/app">
+        <svg class="icon"><use href="#i-app"/></svg><span>Baixar o app para Android</span>
+      </a>
       <p class="gate-foot">JARVIS AI — Criado por Daniel · <a href="/privacidade" target="_blank" rel="noopener noreferrer">Privacidade</a></p>
     </div>
   </div>
