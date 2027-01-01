@@ -15,8 +15,8 @@
   <meta name="apple-mobile-web-app-title" content="JARVIS AI">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <link rel="stylesheet" href="/static/fonts/fonts.css">
-  <link rel="stylesheet" href="/static/css/style.css?v=20270102-4">
-  <script src="/static/js/app.js?v=20270102-4" defer></script>
+  <link rel="stylesheet" href="/static/css/style.css?v=20270102-5">
+  <script src="/static/js/app.js?v=20270102-5" defer></script>
 </head>
 <body>
 
@@ -327,8 +327,17 @@
       </section>
 
       <!-- ============ VIEW: VÍDEOS ============ -->
-      <section class="view view-videos" id="view-videos" aria-label="Geração de vídeos" hidden>
+      <section class="view view-videos" id="view-videos" aria-label="Vídeos" hidden>
         <div class="view-scroll">
+          <div class="video-unavailable" id="videoUnavailable">
+            <span class="video-unavailable-icon" aria-hidden="true">
+              <svg class="icon"><use href="#i-video"/></svg>
+            </span>
+            <span class="eyebrow">Estúdio de vídeo</span>
+            <h2>Esta aba não está disponível <i>no momento</i>.</h2>
+            <p>Quando estiver disponível, o Daniel irá avisar vocês.</p>
+          </div>
+          <div class="video-studio" id="videoStudio" hidden>
           <div class="page-head">
             <span class="eyebrow">Estúdio de vídeo</span>
             <h2>Gere vídeos curtos de <i>5 segundos</i>.</h2>
@@ -457,6 +466,7 @@
               <span class="hint" id="videoGalleryHint"></span>
             </div>
             <div class="gallery video-gallery" id="videoGallery"></div>
+          </div>
           </div>
         </div>
       </section>

@@ -27,6 +27,7 @@ Todas as mudanças relevantes deste projeto são registradas aqui. O formato seg
 
 ### Alterado
 
+- **Aba Vídeos temporariamente indisponível:** ao abrir a seção **Vídeos** no site, o JARVIS agora exibe o aviso “Esta aba não está disponível no momento. Quando estiver disponível, o Daniel irá avisar vocês.” em um cartão centralizado, e o estúdio de vídeo completo (formulário, conta CLōD, história e galeria) fica oculto em `#videoStudio` com `hidden`, preservando o HTML e toda a lógica do frontend para reativar depois bastando remover o `hidden` do estúdio e o aviso `#videoUnavailable`. Nenhuma rota ou lógica de backend foi alterada; assets versionados (`?v=20270102-5`); README e changelog atualizados; 1 novo teste offline (total de 134).
 - **Formulário de suporte sem SMTP:** a resposta da API não expõe mais nomes de variáveis técnicas ao visitante; a interface informa que o envio automático de e-mail não está ativo e oferece um link para abrir uma issue no GitHub (canal público de suporte).
 - **Logout e isolamento:** ao sair de uma conta Google, a sessão é apagada e um novo cookie `jarvis_client` anônimo é gerado, evitando que outra pessoa no mesmo navegador veja os dados da conta.
 - **FAQ e textos de acesso:** o FAQ explica o login com Google e a página inicial descreve o acesso por conta Google.

@@ -1559,6 +1559,23 @@ def test_frontend_own_key_uses_free_exhausted_and_not_local_own_remaining():
     assert "outro e-mail/login" in html
 
 
+def test_video_tab_shows_unavailable_notice_until_reactivated():
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[1]
+    html = (root / "static" / "index.html").read_text(encoding="utf-8")
+    # A aba Vídeos mostra só o aviso; o estúdio completo fica no HTML (para reativar depois)
+    # dentro de #videoStudio com hidden, sem perder a lógica já existente do frontend.
+    assert 'id="videoUnavailable"' in html
+    assert "Esta aba não está disponível" in html
+    assert "o Daniel irá avisar vocês" in html
+    assert 'id="videoStudio" hidden' in html
+    assert html.index('id="videoUnavailable"') < html.index('id="videoStudio" hidden')
+    assert html.index('id="videoStudio" hidden') < html.index('id="videoForm"')
+    css = (root / "static" / "css" / "style.css").read_text(encoding="utf-8")
+    assert ".video-unavailable" in css
+
+
 def test_interrupted_video_refunds_reserved_quota_after_restart(tmp_path, clod_stub):
     from app.config import utc_day_start
     from app.security import client_id_from_cookie
