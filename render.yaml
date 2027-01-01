@@ -1,6 +1,6 @@
 # Blueprint do Render para o JARVIS AI (https://render.com/docs/blueprint-spec).
 #
-# Como usar: no Render, New > Blueprint Instance > conecte o repositório privado.
+# Como usar: no Render, New > Blueprint Instance > conecte o repositório.
 # O Render lê este arquivo e pede os valores das variáveis marcadas com
 # "sync: false" (segredos nunca ficam no Git).
 #

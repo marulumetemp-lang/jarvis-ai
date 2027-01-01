@@ -481,7 +481,7 @@ docker run -d --name jarvis-ai -p 8000:8000 \
 - O volume `jarvis_data` preserva banco, imagens e (se você não definir `JARVIS_SECRET_KEY` no ambiente) as sessões.
 - Se houver um proxy reverso **na frente** do contêiner (Nginx, Traefik, Caddy), acrescente `-e PROXY_HEADERS=1 -e FORWARDED_ALLOW_IPS=<IP-ou-sub-rede-do-proxy>`; sem proxy, não ative `PROXY_HEADERS`.
 - O `.dockerignore` impede que `.env`, `data/` e testes entrem na imagem.
-- O `docker build` não foi executado no ambiente de desenvolvimento (Docker não estava instalado); o `Dockerfile` segue o mesmo comando de inicialização validado localmente (`python run.py`).
+- A imagem Docker foi construída e executada com sucesso em ambiente Linux (Railway) usando este `Dockerfile`; localmente o Docker não estava instalado, então o comando de inicialização validado é o mesmo do contêiner (`python run.py`).
 
 ### Opção B — Render (recomendado, com `render.yaml`)
 
@@ -502,8 +502,8 @@ O projeto inclui um **Blueprint** (`render.yaml`) que já configura o serviço D
 ### Opção C — Railway
 
 1. Crie um projeto a partir do repositório; o Railway detecta o `Dockerfile` automaticamente (ou configure o comando de start `python run.py`).
-2. Cadastre as variáveis do `.env` nas configurações do serviço; `HOST=0.0.0.0` e `PROXY_HEADERS=1`. O Railway injeta `PORT`.
-3. Anexe um **Volume** montado em `/app/data` para persistir banco e imagens (sem volume, os dados somem a cada deploy).
+2. Cadastre as variáveis do `.env` nas configurações do serviço; use `HOST=0.0.0.0` (evita problemas caso a plataforma injete um valor como `[::]`), `PROXY_HEADERS=1` e `JARVIS_OPEN_ACCESS=true` para acesso público. O `PORT` é injetado pela plataforma.
+3. Anexe um **Volume** montado em `/app/data` para persistir banco e imagens (sem volume, os dados somem a cada deploy). O `docker-entrypoint.py` ajusta automaticamente o dono do volume.
 4. Gere o domínio público e acesse (com `JARVIS_OPEN_ACCESS=true` não é pedido código; com `false`, use o código definido).
 
 ### Opção D — VPS Linux (Ubuntu/Debian) com Nginx + HTTPS
