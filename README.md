@@ -20,7 +20,7 @@
   <img src="https://img.shields.io/badge/SQLite-local-003B57?style=flat-square&logo=sqlite&logoColor=white" alt="SQLite">
   <img src="https://img.shields.io/badge/Frontend-HTML%20%2B%20CSS%20%2B%20JS-F7DF1E?style=flat-square&logo=javascript&logoColor=black" alt="HTML, CSS e JavaScript puros">
   <img src="https://img.shields.io/badge/Docker-pronto-2496ED?style=flat-square&logo=docker&logoColor=white" alt="Docker">
-  <img src="https://img.shields.io/badge/Testes-75%20passando-0A9EDC?style=flat-square&logo=pytest&logoColor=white" alt="75 testes passando">
+  <img src="https://img.shields.io/badge/Testes-76%20passando-0A9EDC?style=flat-square&logo=pytest&logoColor=white" alt="76 testes passando">
   <img src="https://img.shields.io/badge/C%C3%B3digo%20de%20Conduta-Contributor%20Covenant%202.1-ff2020?style=flat-square" alt="Código de Conduta: Contributor Covenant 2.1">
 </p>
 
@@ -71,7 +71,7 @@ flowchart LR
 
 ## Qualidade e testes
 
-- **75 testes automatizados offline** (2 testes ao vivo opcionais, pulados por padrão) cobrindo acesso por código, login com Google (OAuth 2.0 / PKCE, sessão, logout e erros), upload/visão, privacidade, fallback, cotas, limites, imagens, suporte e roteamento.
+- **76 testes automatizados offline** (2 testes ao vivo opcionais, pulados por padrão) cobrindo acesso por código, login com Google (OAuth 2.0 / PKCE, sessão, logout e erros), cache de estáticos, upload/visão, privacidade, fallback, cotas, limites, imagens, suporte e roteamento.
 - Nenhum teste comum acessa a internet ou gasta cota; os provedores são substituídos por fakes em `tests/conftest.py`.
 - CI no GitHub Actions roda a suíte em Python 3.12 a cada push/PR.
 - Verificação ao vivo no Render: análise real de imagem com `gemini-3.5-flash-lite` (cores e formas corretas), follow-up mantendo a imagem no contexto, isolamento entre navegadores (404 para terceiros) e geração real de imagem via fallback.
@@ -693,7 +693,7 @@ A documentação interativa (`/docs`, `/openapi.json`) fica desativada de propó
 - **Browser voice** using the Web Speech API for dictation and read-aloud, with no API cost.
 - **Google sign-in (OAuth 2.0 / OpenID Connect):** "Entrar com Google" button, authorization code flow with PKCE and signed state cookie, backend-only token exchange using the basic `openid email profile` scopes, a `users` table for automatic account creation, the app's own signed session cookie and a privacy policy at `/privacidade`. Can be required (`JARVIS_REQUIRE_GOOGLE_LOGIN=true`) or optional alongside open access / access code.
 - **Security and limits:** signed `HttpOnly` cookies, Google sign-in, optional access code or public open access, per-minute and daily limits, concurrency caps, magic-byte upload validation, restrictive CSP and no secrets in the frontend or logs.
-- **Free-tier deployment:** Dockerfile + `render.yaml` blueprint, plus an offline pytest suite with 75 tests and GitHub Actions CI.
+- **Free-tier deployment:** Dockerfile + `render.yaml` blueprint, plus an offline pytest suite with 76 tests and GitHub Actions CI.
 
 **Live demo (free Render tier — may take 30–60 s to wake up):** https://jarvis-ai-q8vm.onrender.com
 

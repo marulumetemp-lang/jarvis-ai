@@ -10,7 +10,11 @@ Todas as mudanças relevantes deste projeto são registradas aqui. O formato seg
 - **Modo de acesso `JARVIS_REQUIRE_GOOGLE_LOGIN`:** quando `true`, todas as rotas `/api/*` exigem uma conta Google existente; tem prioridade sobre `JARVIS_OPEN_ACCESS` e `JARVIS_ACCESS_CODE`. Sem credenciais configuradas, o servidor bloqueia com `503 google_not_configured` em vez de liberar acesso. O login com Google também funciona como opção nos modos de acesso público e por código.
 - **Página `/privacidade`:** política de privacidade em português explicando o login com Google, cookies essenciais, dados guardados, compartilhamento com provedores de IA, retenção e direitos; links no rodapé da tela de acesso, no painel de configurações e no FAQ.
 - **Configuração e documentação:** variáveis `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REDIRECT_URI` e `JARVIS_REQUIRE_GOOGLE_LOGIN` no `.env.example`, `render.yaml`, README (tabela de variáveis, segurança, publicação, checklist, erros comuns e API) e FAQ.
-- **Testes:** 12 novos testes offline (total de 75) para o fluxo OAuth com troca de código simulada, PKCE/state, callbacks de erro, modos de acesso, sessão/logout, bloqueio sem credenciais, limite de tentativas, página de privacidade, parsing de variáveis e banco.
+- **Testes:** 13 novos testes offline (total de 76) para o fluxo OAuth com troca de código simulada, PKCE/state, callbacks de erro, modos de acesso, sessão/logout, bloqueio sem credenciais, limite de tentativas, página de privacidade, cache de estáticos, parsing de variáveis e banco.
+
+### Corrigido
+
+- **Cache de celular após deploy:** o HTML agora referencia CSS e JS com versão (`?v=...`) e os arquivos estáticos são servidos com `Cache-Control: no-cache`, evitando que navegadores móveis continuem exibindo a tela antiga de código de acesso depois da atualização para o login com Google.
 
 ### Alterado
 

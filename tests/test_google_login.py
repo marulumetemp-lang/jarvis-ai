@@ -385,6 +385,24 @@ def test_privacidade_page(tmp_path):
         assert "style=" not in res.text
 
 
+def test_static_assets_revalidate_and_bust_mobile_cache(tmp_path):
+    settings = make_settings(tmp_path)
+    with TestClient(create_app(settings, providers=[FakeProvider("gemini")]), client=("203.0.113.58", 5000)) as client:
+        index = client.get("/")
+        assert "/static/js/app.js?v=" in index.text
+        assert "/static/css/style.css?v=" in index.text
+        privacy = client.get("/privacidade")
+        assert "/static/css/style.css?v=" in privacy.text
+        # Um deploy novo precisa chegar mesmo em navegadores que guardam cópias antigas em cache.
+        js = client.get("/static/js/app.js")
+        assert js.status_code == 200 and js.headers["cache-control"] == "no-cache"
+        css = client.get("/static/css/style.css")
+        assert css.status_code == 200 and css.headers["cache-control"] == "no-cache"
+        # A URL versionada continua servindo o mesmo arquivo (query string é ignorada).
+        versioned = client.get("/static/js/app.js?v=20270101-2")
+        assert versioned.status_code == 200 and versioned.text == js.text
+
+
 # ------------------------------------------------------------------ unidade: serviço OAuth
 def test_pkce_pair_and_oauth_state_helpers():
     verifier, challenge = make_pkce_pair()

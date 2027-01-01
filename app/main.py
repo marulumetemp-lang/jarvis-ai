@@ -166,6 +166,11 @@ def create_app(settings: Settings | None = None, providers: list | None = None) 
         _apply_security_headers(response)
         if path.startswith("/api/"):
             response.headers.setdefault("Cache-Control", "no-store")
+        elif path.startswith("/static/"):
+            # Revalidação com ETag a cada acesso: evita que navegadores (principalmente celulares)
+            # fiquem presos em versões antigas do JS/CSS após um deploy. As URLs no HTML também
+            # levam ?v=... para forçar a troca imediata de cópias já em cache.
+            response.headers.setdefault("Cache-Control", "no-cache")
         return response
 
     # ------------------------------------------------------------------ handlers de erro
