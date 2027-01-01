@@ -1314,6 +1314,95 @@ def test_clod_real_free_limit_402_maps_to_daily_quota_message():
         own_key=True,
     )
     assert own_balance.code == "quota" and "sua conta CLōD" in own_balance.message
+    # Sem a menção a vídeos grátis, a mensagem cobre os dois casos (cota grátis do dia esgotada
+    # ou conta sem créditos), orienta o usuário e mostra o texto original do CLōD.
+    assert "por usuário CLōD" in own_balance.message
+    assert "outro e-mail/login" in own_balance.message and "app.clod.io" in own_balance.message
+    assert 'Detalhe informado pelo CLōD: "Insufficient balance for this video"' in own_balance.message
+    # A mensagem do servidor (sem chave própria) continua sem o texto original do provedor.
+    assert "Detalhe informado pelo CLōD" not in balance.message
+
+
+def test_clod_free_limit_detection_accepts_variants_without_confusing_other_errors():
+    variants = [
+        "Free video limit reached",
+        "You've reached the limit of 3 free videos per day",
+        "Daily free video allowance exhausted",
+        "Your free videos have been used up",
+        "Out of free videos for today",
+        "Today's free video allowance is unavailable because you used it",
+    ]
+    for text in variants:
+        err = clod_video._error_from_response(_response(
+            402, {"error": {"code": "insufficient_quota", "message": text}},
+        ))
+        assert err.code == "free_exhausted", (text, err.code, err.message)
+    # Cota grátis indisponível, verificação humana, capacidade e limite de requisições
+    # continuam com os códigos próprios — não viram "cota grátis esgotada".
+    unavailable = clod_video._error_from_response(_response(
+        402, {"error": {"code": "free_allowance_unavailable",
+                        "message": "Free video allowance is not available for this team right now"}},
+    ))
+    assert unavailable.code == "quota" and "não estão disponíveis" in unavailable.message
+    human = clod_video._error_from_response(_response(
+        402, {"error": {"code": "human_check_required",
+                        "message": "Free video quota requires a human check"}},
+    ))
+    assert human.code == "quota" and "verificação única" in human.message
+    # Mesmo com texto que pareça limite, o código específico do CLōD tem prioridade.
+    unavailable_quota = clod_video._error_from_response(_response(
+        402, {"error": {"code": "free_allowance_unavailable",
+                        "message": "Free video quota is not available right now"}},
+    ))
+    assert unavailable_quota.code == "quota" and "não estão disponíveis" in unavailable_quota.message
+    capacity = clod_video._error_from_response(_response(
+        503, {"error": {"code": "model_at_capacity", "message": "The model has no free capacity for video"}},
+    ))
+    assert capacity.code == "unavailable" and "sobrecarregado" in capacity.message
+    rate = clod_video._error_from_response(_response(
+        429, {"error": {"code": "rate_limit_exceeded", "message": "Too many requests from your free video key"}},
+    ))
+    assert rate.code == "rate_limited"
+
+
+def test_own_key_insufficient_quota_detail_is_redacted_and_endpoint_refunds_slot(tmp_path, clod_stub):
+    from pathlib import Path
+
+    raw = (
+        "Insufficient balance for this video (estimated cost $0.2000). "
+        f"Add credit to keep generating. key={USER_KEY}"
+    )
+    err = clod_video._error_from_response(_response(402, {
+        "error": {"code": "insufficient_quota", "message": raw},
+    }), own_key=True, secret=USER_KEY)
+    assert err.code == "quota"
+    assert USER_KEY not in err.message and USER_KEY not in (err.detail or "")
+    assert "Add credit to keep generating" in err.message
+    assert "3 vídeos grátis por dia por usuário CLōD" in err.message
+
+    settings = make_settings(tmp_path)
+    clod_stub["submit_error"] = err
+    with TestClient(create_app(settings, fake_providers()), client=("203.0.113.112", 5000)) as client:
+        created = client.post(
+            "/api/videos", json={"prompt": "Cena com conta nova sem cota grátis ou créditos"},
+            headers={"X-Clod-Key": USER_KEY},
+        )
+        assert created.status_code == 200, created.text
+        failed = wait_video(client, created.json()["video"]["id"])
+        assert failed["status"] == "failed"
+        assert failed["error"]["code"] == "quota"
+        message = failed["error"]["message"]
+        assert "sua conta CLōD" in message and "por usuário CLōD" in message
+        assert "Detalhe informado pelo CLōD" in message and "Insufficient balance" in message
+        assert "outro e-mail/login" in message and "app.clod.io" in message
+        assert USER_KEY not in str(failed)
+        status = client.get("/api/status").json()
+        assert status["video"]["own_today"] == 0 and status["video"]["own_remaining"] == 3
+        assert status["services"]["video"]["state"] == "ok"
+    # Só "free_exhausted" marca a conta como esgotada no dia; "quota" mantém o botão
+    # disponível para tentar de novo depois de adicionar créditos ou trocar de conta CLōD.
+    js = (Path(__file__).resolve().parents[1] / "static" / "js" / "app.js").read_text(encoding="utf-8")
+    assert "err.code === 'quota'" not in js
 
 
 def test_clod_own_key_specific_permission_and_budget_errors():
@@ -1431,7 +1520,8 @@ def test_video_own_quota_is_per_key_and_new_key_is_not_blocked_by_old_key(tmp_pa
         assert failed["status"] == "failed"
         assert failed["error"]["code"] == "free_exhausted"
         assert "sua conta CLōD" in failed["error"]["message"]
-        assert "por conta" in failed["error"]["message"]
+        assert "por usuário CLōD" in failed["error"]["message"]
+        assert "outro e-mail/login" in failed["error"]["message"]
         assert "outra chave na mesma conta" in failed["error"]["message"]
         assert clod_stub["submitted"][-1]["api_key"] == third_key
         assert third_key not in str(failed)
@@ -1461,6 +1551,12 @@ def test_frontend_own_key_uses_free_exhausted_and_not_local_own_remaining():
     assert "Cota grátis de hoje do servidor esgotada no CLōD" in js
     # Com o servidor esgotado no dia, não mostrar "ao gerar novamente, uma nova tentativa é feita".
     assert "!own && !serverExhausted && svc && svc.state === 'degraded'" in js
+    # A cota grátis é por usuário CLōD (login), não por chave, e a orientação cita outra conta
+    # (outro e-mail/login) ou créditos no CLōD.
+    html = (Path(__file__).resolve().parents[1] / "static" / "index.html").read_text(encoding="utf-8")
+    assert "por usuário CLōD" in js and "outro e-mail/login" in js
+    assert "3 vídeos grátis por dia por usuário CLōD" in html
+    assert "outro e-mail/login" in html
 
 
 def test_interrupted_video_refunds_reserved_quota_after_restart(tmp_path, clod_stub):

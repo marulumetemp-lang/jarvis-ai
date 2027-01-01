@@ -995,8 +995,8 @@
     addRow(vidBlock, 'Servidor (global)', formatNumber(gVid) + ' / ' + formatNumber(lim.daily_video_requests_global), lim.daily_video_requests_global);
     addRow(vidBlock, 'Você com sua conta CLōD (pelo JARVIS)', formatNumber(cVidOwn) + ' / ' + formatNumber(lim.daily_video_requests_per_user), lim.daily_video_requests_per_user);
     vidBlock.appendChild(make('p', 'help', state.clodKey
-      ? 'Conta CLōD conectada neste navegador: cada conta CLōD tem 3 vídeos grátis por dia, controlados pelo CLōD. Trocar de chave na mesma conta não renova a cota.'
-      : 'A cota gratuita da conta CLōD (3 vídeos por dia por conta) é usada quando você conecta a sua chave na seção Vídeos.'));
+      ? 'Conta CLōD conectada neste navegador: são 3 vídeos grátis por dia por usuário CLōD, controlados pelo CLōD. Trocar de chave na mesma conta não renova a cota.'
+      : 'A cota gratuita da conta CLōD (3 vídeos por dia por usuário CLōD) é usada quando você conecta a sua chave na seção Vídeos.'));
     box.appendChild(vidBlock);
 
     const tokenBlock = make('div', 'usage-block');
@@ -2527,7 +2527,7 @@
       state.clodSaving = false;
       const perDay = Number(state.status && state.status.video && state.status.video.daily_per_user) || 3;
       setClodNotice(saved
-        ? 'Conta CLōD conectada! Seus vídeos agora usam a cota gratuita da sua conta CLōD (' + formatNumber(perDay) + ' vídeos grátis por dia por conta; gerar outra chave na mesma conta não renova a cota).'
+        ? 'Conta CLōD conectada! Seus vídeos agora usam a cota gratuita da sua conta CLōD (' + formatNumber(perDay) + ' vídeos grátis por dia por usuário CLōD; gerar outra chave na mesma conta não renova a cota).'
         : 'Conta CLōD conectada, mas este navegador não permitiu salvar a chave: ela vale só até você fechar ou recarregar a página.', saved ? 'ok' : 'warn');
       clearVideoAlert();
       renderVideoEngine();
@@ -2763,8 +2763,8 @@
     const serverRemaining = v ? Math.max(0, Math.min(Number(v.remaining_user) || 0, Number(v.remaining_global) || 0)) : 0;
     if (note) {
       if (own) {
-        if (ownExhausted) note.textContent = 'Sua conta CLōD: a cota grátis de hoje desta conta já foi usada · renova à meia-noite (UTC).';
-        else note.textContent = 'Sua conta CLōD: até 3 vídeos grátis por dia por conta, controlados pelo CLōD (renova à meia-noite UTC).';
+        if (ownExhausted) note.textContent = 'Sua conta CLōD: cota grátis de hoje esgotada · renova à meia-noite (UTC).';
+        else note.textContent = 'Sua conta CLōD: até 3 vídeos grátis por dia por usuário CLōD (renova à meia-noite UTC).';
       } else if (state.clodKey && !ownSupported) {
         note.textContent = 'Conexão de conta CLōD indisponível neste servidor agora.';
       } else if (!serverEnabled) {
@@ -2806,9 +2806,9 @@
           if (ownExhausted) {
             // O CLōD recusou a cota grátis do dia desta conta (pode ter sido usada fora do JARVIS,
             // em outra chave da mesma conta, ou ser a mesma conta CLōD do servidor).
-            box.appendChild(make('p', 'help', 'O CLōD informou que a cota grátis de hoje da sua conta já foi usada. São 3 vídeos grátis por dia por conta CLōD (renovados à meia-noite UTC); gerar outra chave na mesma conta não renova a cota — use outra conta CLōD ou aguarde a renovação.'));
+            box.appendChild(make('p', 'help', 'O CLōD informou que a cota grátis de hoje da sua conta já foi usada (ou a conta está sem créditos). São 3 vídeos grátis por dia por usuário CLōD, renovados à meia-noite UTC; gerar outra chave na mesma conta não renova a cota. Para gerar agora, use outra conta CLōD (outro e-mail/login que ainda não tenha usado os vídeos de hoje) ou adicione créditos em app.clod.io e toque em “Trocar chave” para reconectar.'));
           } else {
-            box.appendChild(make('p', 'help', 'Você está usando a cota gratuita da sua conta CLōD: 3 vídeos grátis por dia por conta (renovados à meia-noite UTC), controlados pelo CLōD. A cota compartilhada do servidor não é consumida; gerar outra chave na mesma conta não renova a cota.'));
+            box.appendChild(make('p', 'help', 'Você está usando a cota gratuita da sua conta CLōD: 3 vídeos grátis por dia por usuário CLōD (renovados à meia-noite UTC), controlados pelo CLōD. A cota compartilhada do servidor não é consumida; gerar outra chave na mesma conta não renova a cota.'));
           }
         } else if (serverExhausted) {
           // O CLōD recusou a cota grátis do dia da conta do servidor; o contador local pode
@@ -2955,7 +2955,7 @@
     if (hint) hint.textContent = state.videos.length ? ('Mostrando ' + state.videos.length + ' de até 24 vídeos recentes') : '';
     if (!state.videos.length) {
       box.appendChild(make('div', 'gallery-empty', state.clodKey
-        ? 'Nenhum vídeo gerado ainda neste servidor. Descreva uma cena acima e clique no botão para gerar — a cota é da sua conta CLōD (até 3 vídeos grátis por dia por conta).'
+        ? 'Nenhum vídeo gerado ainda neste servidor. Descreva uma cena acima e clique no botão para gerar — a cota é da sua conta CLōD (até 3 vídeos grátis por dia por usuário CLōD).'
         : 'Nenhum vídeo gerado ainda neste servidor. Descreva uma cena acima e clique no botão para gerar — são até 3 vídeos grátis por dia no servidor.'));
       return;
     }
@@ -3172,7 +3172,7 @@
         // ou ao conectar outra chave. Outros erros de cota (orçamento, saldo) não marcam o dia.
         setClodExhausted(true);
         setClodNotice(
-          err.message || 'Os vídeos grátis de hoje da sua conta CLōD já foram usados. O limite é renovado à meia-noite (UTC).',
+          err.message || 'Os vídeos grátis de hoje da sua conta CLōD já foram usados (são 3 vídeos grátis por dia por usuário CLōD; gerar outra chave na mesma conta não renova a cota). O limite é renovado à meia-noite (UTC). Para gerar agora, use outra conta CLōD (outro e-mail/login) ou adicione créditos em app.clod.io.',
           'warn'
         );
         renderVideoEngine();
@@ -3290,7 +3290,7 @@
         return;
       }
       if (clodExhaustedToday()) {
-        videoAlert('A cota grátis de hoje da sua conta CLōD já foi usada (são 3 vídeos grátis por dia por conta CLōD, renovados à meia-noite UTC). Gerar outra chave na mesma conta não renova a cota; use outra conta CLōD ou aguarde a renovação.', 'warn');
+        videoAlert('A cota grátis de hoje da sua conta CLōD já foi usada (são 3 vídeos grátis por dia por usuário CLōD, renovados à meia-noite UTC; gerar outra chave na mesma conta não renova a cota). Para gerar agora, use outra conta CLōD (outro e-mail/login), adicione créditos em app.clod.io e toque em “Trocar chave” para reconectar, ou aguarde a renovação.', 'warn');
         return;
       }
       // O contador local é por chave: não bloqueia aqui. O backend devolve a mensagem exata

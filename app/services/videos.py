@@ -11,8 +11,8 @@ vídeos/dia, renovadas à meia-noite UTC e reservadas de forma atômica antes do
   na conta CLōD dele, sem consumir a cota compartilhada do servidor, registrados como
   ``video_own``. A chave é usada só em memória nesta tarefa; nunca é persistida. O limite
   local é contado por uma impressão digital HMAC da chave (``scope`` em ``api_requests``),
-  então conectar outra chave não herda o contador da anterior; quem limita a cota real da
-  conta CLōD (3/dia por conta, mesmo com chaves diferentes) é o próprio CLōD.
+  então conectar outra chave não herda o contador da anterior; quem limita a cota real do
+  usuário CLōD (3/dia por usuário CLōD, mesmo com chaves diferentes) é o próprio CLōD.
 """
 from __future__ import annotations
 
@@ -439,9 +439,9 @@ class VideoService:
                         raise AppError(
                             429, "daily_video_limit_user",
                             f"Esta chave já gerou os {self.settings.daily_video_requests_per_user} vídeos grátis "
-                            "de hoje pelo JARVIS. O limite gratuito do CLōD é por conta (3 vídeos por dia): "
-                            "gerar outra chave na mesma conta não renova a cota. Use outra conta CLōD ou "
-                            "aguarde a meia-noite (UTC).",
+                            "de hoje pelo JARVIS. O limite gratuito do CLōD é por usuário CLōD (3 vídeos por dia "
+                            "por login): gerar outra chave na mesma conta não renova a cota. Use outra conta CLōD "
+                            "(outro e-mail/login) ou aguarde a meia-noite (UTC).",
                         )
                     raise AppError(
                         429, "daily_video_limit_user",

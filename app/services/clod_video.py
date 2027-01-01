@@ -12,6 +12,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
+import re
 import time
 from typing import Any
 from urllib.parse import quote
@@ -32,9 +33,19 @@ FREE_EXHAUSTED_MESSAGE = (
     "Os vídeos grátis de hoje já foram usados. O limite é renovado à meia-noite (UTC)."
 )
 OWN_KEY_FREE_EXHAUSTED_MESSAGE = (
-    "Os vídeos grátis de hoje da sua conta CLōD já foram usados (são 3 vídeos grátis por conta "
-    "CLōD por dia; gerar outra chave na mesma conta não renova a cota). O limite é renovado à "
-    "meia-noite (UTC)."
+    "Os vídeos grátis de hoje da sua conta CLōD já foram usados (são 3 vídeos grátis por dia "
+    "por usuário CLōD; gerar outra chave na mesma conta não renova a cota). O limite é renovado "
+    "à meia-noite (UTC). Para gerar agora, use outra conta CLōD (outro e-mail/login) ou "
+    "adicione créditos em app.clod.io."
+)
+# 402 insufficient_quota sem o texto de "vídeos grátis esgotados": o CLōD recusa a geração
+# porque a conta está sem créditos e/ou a cota grátis do dia (por usuário CLōD) não está
+# disponível. A mensagem cobre os dois casos e o detalhe original do CLōD é anexado depois.
+OWN_KEY_INSUFFICIENT_QUOTA_MESSAGE = (
+    "O CLōD recusou a geração: a sua conta CLōD está sem créditos ou os vídeos grátis de hoje "
+    "já foram usados (são 3 vídeos grátis por dia por usuário CLōD, renovados à meia-noite UTC; "
+    "gerar outra chave na mesma conta não renova a cota). Para gerar agora, use outra conta CLōD "
+    "(outro e-mail/login) ou adicione créditos em app.clod.io."
 )
 
 # Mensagens específicas quando a chave usada é a da conta CLōD do próprio usuário.
@@ -80,11 +91,7 @@ _OWN_KEY_ERROR_MAP: dict[str, tuple[str, str]] = {
         "A sua conta CLōD precisa de uma verificação única antes de liberar os vídeos grátis. "
         "Entre em app.clod.io para concluir.",
     ),
-    "insufficient_quota": (
-        "quota",
-        "A sua conta CLōD está sem créditos para gerar vídeos agora. Tente novamente quando a "
-        "cota gratuita renovar.",
-    ),
+    "insufficient_quota": ("quota", OWN_KEY_INSUFFICIENT_QUOTA_MESSAGE),
     "no_team_context": (
         "auth",
         "A sua conta CLōD ainda não tem um time configurado para usar a API. Entre em "
@@ -204,17 +211,59 @@ def _retry_after(res: httpx.Response) -> float | None:
         return None
 
 
+_FREE_LIMIT_CODES = frozenset({
+    "free_requests_exhausted", "free_allowance_exhausted", "free_quota_exhausted",
+})
+# Códigos com significado próprio: mesmo que a mensagem cite "free/vídeos", não são cota
+# grátis do dia esgotada.
+_NON_FREE_LIMIT_CODES = frozenset({
+    "free_allowance_unavailable", "human_check_required", "model_at_capacity",
+    "budget_exceeded", "apikey_budget_exceeded", "project_budget_exceeded", "invalid_api_key",
+})
+# Trechos (em inglês, como o CLōD responde) que indicam cota grátis do dia esgotada.
+_FREE_LIMIT_PHRASES = (
+    "free videos for today", "free video for today", "free video limit", "free videos limit",
+    "daily free video", "daily free videos", "free daily video", "free daily videos",
+    "free video quota", "free videos quota", "free video allowance", "free videos allowance",
+    "free allowance is used", "free allowance was used", "free allowance has been used",
+    "free allowance exhausted", "free allowance is exhausted", "free quota", "free usage limit",
+    "used all your free", "used all of your free", "used up your free", "out of free videos",
+    "no more free videos",
+)
+_FREE_LIMIT_WORDS_RE = re.compile(
+    r"\b(used up|used all|exhaust\w*|reached|hit|spent|gone|ran out|run out|no more|"
+    r"exceeded|reset|limit|limits|quota)\b"
+)
+
+
 def _free_video_limit_hit(raw_code: str, raw_message: str) -> bool:
     """True quando o CLōD recusa o vídeo porque a cota grátis do dia da conta acabou.
 
-    O CLōD pode responder 429 ``free_requests_exhausted`` ou, como observado na API real,
-    402 ``insufficient_quota`` com a mensagem "Your free videos for today are used up".
+    O CLōD não usa um texto único: pode responder 429 ``free_requests_exhausted`` ou, como
+    observado na API real, 402 ``insufficient_quota`` com mensagens como "Your free videos for
+    today are used up" / "free video limit reached". A detecção considera o código e o texto
+    (em inglês) para a recusa não cair na mensagem genérica de "sem créditos". Mensagens de
+    "free capacity" (modelo sobrecarregado) e de cota grátis indisponível/verificação humana
+    ficam de fora e continuam com os códigos próprios.
     """
-    if raw_code in ("free_requests_exhausted", "free_allowance_exhausted"):
+    code = (raw_code or "").strip().lower()
+    if code in _FREE_LIMIT_CODES:
         return True
-    lowered = raw_message.lower()
-    return "free" in lowered and any(
-        hint in lowered for hint in ("used up", "exhausted", "daily limit", "free videos for today")
+    if code in _NON_FREE_LIMIT_CODES:
+        return False
+    lowered = " ".join((raw_message or "").lower().split())
+    if not lowered or "capacity" in lowered:
+        return False
+    # "unavailable"/"not available" sem palavra de esgotamento é indisponibilidade da cota
+    # grátis (código free_allowance_unavailable), não cota do dia usada.
+    if ("unavailable" in lowered or "not available" in lowered) and not re.search(
+        r"\b(used|exhaust\w*|reached|spent|ran out|run out|no more|reset|exceeded)\b", lowered
+    ):
+        return False
+    if any(phrase in lowered for phrase in _FREE_LIMIT_PHRASES):
+        return True
+    return "free" in lowered and bool(re.search(r"\bvideos?\b", lowered)) and bool(
+        _FREE_LIMIT_WORDS_RE.search(lowered)
     )
 
 
@@ -247,6 +296,12 @@ def _error_from_response(
         )
     if own_key and raw_code in _OWN_KEY_ERROR_MAP:
         code, message = _OWN_KEY_ERROR_MAP[raw_code]
+        if raw_code == "insufficient_quota" and raw_message:
+            # Mostra o texto original do CLōD (já sem a chave, sanitizado) para diferenciar
+            # "acabaram os vídeos grátis de hoje" de "sem saldo" e permitir conferir no painel.
+            original = sanitize_text(raw_message, 200)
+            if original:
+                message = f'{message} Detalhe informado pelo CLōD: "{original}".'
         return ClodVideoError(code, message, retry_after=retry_after, http_status=res.status_code, detail=detail)
     if raw_code in _ERROR_MAP:
         code, message = _ERROR_MAP[raw_code]
