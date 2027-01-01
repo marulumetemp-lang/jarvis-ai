@@ -519,7 +519,8 @@ def test_image_all_quota_specific_error(make_client, two_providers):
     assert err["code"] == "image_quota_exhausted"
     assert "imagem" in err["message"].lower() and "cota" in err["message"].lower()
     assert err["message"] != QUOTA_MESSAGE
-    assert err["retry_after"] == 120.0
+    # O valor é calculado a partir do cooldown restante (pode variar alguns décimos).
+    assert 115.0 <= err["retry_after"] <= 120.0
     assert len(primary.calls) == 1 and len(secondary.calls) == 1
     # não registra uso de imagem que não foi gerada
     assert client.get("/api/status").json()["usage"]["requests"]["client"]["image"] == 0
