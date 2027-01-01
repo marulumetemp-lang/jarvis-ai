@@ -15,8 +15,8 @@
   <meta name="apple-mobile-web-app-title" content="JARVIS AI">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <link rel="stylesheet" href="/static/fonts/fonts.css">
-  <link rel="stylesheet" href="/static/css/style.css?v=20270101-7">
-  <script src="/static/js/app.js?v=20270101-7" defer></script>
+  <link rel="stylesheet" href="/static/css/style.css?v=20270102-1">
+  <script src="/static/js/app.js?v=20270102-1" defer></script>
 </head>
 <body>
 
@@ -342,11 +342,11 @@
                   <span class="story-eyebrow">Sua conta CLōD</span>
                   <span class="clod-state" id="clodState">Não conectada</span>
                 </div>
-                <p class="clod-lead">Conecte sua conta gratuita do CLōD para ter <strong>3 vídeos grátis por dia só para você</strong>, sem dividir a cota do servidor. A cota gratuita é da conta CLōD conectada (3 vídeos por dia por conta).</p>
+                <p class="clod-lead">Conecte sua conta gratuita do CLōD para ter <strong>3 vídeos grátis por dia só para você</strong>, sem dividir a cota do servidor. A cota gratuita é da conta CLōD conectada (3 vídeos por dia por conta): gerar uma chave nova na mesma conta CLōD não cria uma nova cota.</p>
                 <div class="clod-connected" id="clodConnected" hidden>
                   <p class="clod-status">
                     <svg class="icon"><use href="#i-check"/></svg>
-                    <span>Conta CLōD conectada. Seus vídeos usam a sua cota de 3 vídeos grátis por dia.</span>
+                    <span>Conta CLōD conectada. Seus vídeos usam a cota gratuita da sua conta CLōD (3 vídeos por dia por conta).</span>
                   </p>
                   <p class="clod-note" id="clodSavedNote" hidden></p>
                   <div class="clod-actions">
@@ -366,7 +366,7 @@
                     <button type="button" class="btn btn-primary btn-sm" id="clodConnectBtn"><span id="clodConnectLabel">Conectar</span></button>
                     <button type="button" class="btn btn-glass btn-sm" id="clodCancelBtn" hidden>Cancelar</button>
                   </div>
-                  <p class="help" id="clodKeyHelp">A chave fica salva somente neste navegador (separada por conta Google) e é usada apenas para gerar os seus vídeos. Ela não é gravada no servidor nem exibida de novo. Cada conta CLōD tem 3 vídeos grátis por dia (renovados à meia-noite UTC); se você conectar a mesma conta CLōD usada pelo servidor, o limite diário é o mesmo. Você pode desconectar quando quiser.</p>
+                  <p class="help" id="clodKeyHelp">A chave fica salva somente neste navegador (separada por conta Google) e é usada apenas para gerar os seus vídeos. Ela não é gravada no servidor nem exibida de novo (o servidor guarda só uma impressão digital para contar a cota). Cada conta CLōD tem 3 vídeos grátis por dia (renovados à meia-noite UTC); gerar outra chave na mesma conta CLōD não renova a cota, e se você conectar a mesma conta CLōD usada pelo servidor o limite diário é o mesmo. Para ter outra cota, use outra conta CLōD. Você pode desconectar quando quiser.</p>
                 </div>
                 <div class="image-alert" id="clodAlert" role="status" hidden></div>
               </div>
@@ -478,7 +478,7 @@
               </details>
               <details class="faq-item">
                 <summary>Como funcionam os vídeos de 5 segundos? <svg class="icon"><use href="#i-chevron"/></svg></summary>
-                <p>Na seção <em>Vídeos</em>, descreva a cena e o JARVIS gera um clipe de 5 segundos com áudio usando o modelo gratuito LTX 2.5 do serviço CLōD. São até 3 vídeos grátis por dia em todo o servidor — a cota é compartilhada entre os usuários e renovada à meia-noite (UTC). Para ter 3 vídeos grátis por dia só para você, conecte sua conta gratuita do CLōD na própria seção Vídeos: entre no CLōD (pode usar a mesma conta do Google), gere uma chave de API e cole no JARVIS. A chave fica salva somente no seu navegador e é usada apenas nos seus vídeos. A cota gratuita é da conta CLōD conectada (3 vídeos por dia por conta, renovados à meia-noite UTC) — usar a mesma conta CLōD do servidor não dobra o limite. A geração leva cerca de um minuto e você pode acompanhar o andamento na própria tela. Se a geração falhar, a vaga do dia é devolvida; o arquivo MP4 fica salvo no servidor, vinculado à sua conta, e só você pode assistir, baixar ou excluir.</p>
+                <p>Na seção <em>Vídeos</em>, descreva a cena e o JARVIS gera um clipe de 5 segundos com áudio usando o modelo gratuito LTX 2.5 do serviço CLōD. São até 3 vídeos grátis por dia em todo o servidor — a cota é compartilhada entre os usuários e renovada à meia-noite (UTC). Para ter 3 vídeos grátis por dia só para você, conecte sua conta gratuita do CLōD na própria seção Vídeos: entre no CLōD (pode usar a mesma conta do Google), gere uma chave de API e cole no JARVIS. A chave fica salva somente no seu navegador e é usada apenas nos seus vídeos. A cota gratuita é da conta CLōD conectada (3 vídeos por dia por conta, renovados à meia-noite UTC) — usar a mesma conta CLōD do servidor não dobra o limite, e gerar outra chave na mesma conta CLōD também não renova a cota (para outra cota, use outra conta CLōD). A chave fica salva somente no navegador onde foi conectada; para usar em outro aparelho ou navegador, conecte novamente lá. A geração leva cerca de um minuto e você pode acompanhar o andamento na própria tela. Se a geração falhar, a vaga do dia é devolvida; o arquivo MP4 fica salvo no servidor, vinculado à sua conta, e só você pode assistir, baixar ou excluir.</p>
               </details>
               <details class="faq-item">
                 <summary>Como faço o JARVIS analisar uma imagem? <svg class="icon"><use href="#i-chevron"/></svg></summary>
@@ -502,7 +502,7 @@
               </details>
               <details class="faq-item">
                 <summary>Existe um limite de uso? <svg class="icon"><use href="#i-chevron"/></svg></summary>
-                <p>Sim. Além dos limites de cada provedor, o servidor aplica limites próprios por usuário e globais (mensagens por minuto, mensagens por dia, imagens por dia, vídeos por dia e concorrência). Os vídeos têm um limite gratuito de até 3 por dia em todo o servidor; se você conectar sua conta CLōD, o limite gratuito de 3 vídeos por dia passa a ser o da sua conta CLōD. Os limites aparecem no painel de configurações junto com o uso medido do dia e são renovados à meia-noite UTC.</p>
+                <p>Sim. Além dos limites de cada provedor, o servidor aplica limites próprios por usuário e globais (mensagens por minuto, mensagens por dia, imagens por dia, vídeos por dia e concorrência). Os vídeos têm um limite gratuito de até 3 por dia em todo o servidor; se você conectar sua conta CLōD, o limite gratuito de 3 vídeos por dia passa a ser o da sua conta CLōD (criar outra chave na mesma conta CLōD não gera cota extra; o limite real é controlado pelo CLōD). Os limites aparecem no painel de configurações junto com o uso medido do dia e são renovados à meia-noite UTC.</p>
               </details>
               <details class="faq-item">
                 <summary>Como entro em contato com o suporte? <svg class="icon"><use href="#i-chevron"/></svg></summary>

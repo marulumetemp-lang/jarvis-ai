@@ -458,7 +458,7 @@ def test_clod_error_mapping_is_safe_and_in_portuguese():
         429, {"error": {"code": "free_requests_exhausted", "message": "daily free allowance used up"}},
         {"retry-after": "120"},
     ))
-    assert exhausted.code == "quota"
+    assert exhausted.code == "free_exhausted"
     assert "meia-noite" in exhausted.message and exhausted.retry_after == 120.0
 
     no_header = clod_video._error_from_response(_response(
@@ -857,7 +857,7 @@ def test_database_migrates_story_columns(tmp_path):
     db = Database(path)
     with sqlite3.connect(path) as conn:
         columns = {row[1] for row in conn.execute("PRAGMA table_info(videos)").fetchall()}
-    assert {"story_id", "story_title", "scene_number", "continued"} <= columns
+    assert {"story_id", "story_title", "scene_number", "continued", "request_id"} <= columns
     row = db.add_video(
         client_id="cli", prompt="cena", provider="clod", model="clod/ltx-2p5", seconds=5,
         story_id=STORY_ID, story_title="Minha história", scene_number=1, continued=False,
@@ -1199,16 +1199,16 @@ def test_clod_real_free_limit_402_maps_to_daily_quota_message():
         }
     }
     server = clod_video._error_from_response(_response(402, payload))
-    assert server.code == "quota"
+    assert server.code == "free_exhausted"
     assert "meia-noite (UTC)" in server.message
     assert "sem créditos" not in server.message
     assert "Add credit" not in server.message and "$0.2000" not in server.message
     assert server.retry_after is not None and 0 < server.retry_after <= 86400
 
     own = clod_video._error_from_response(_response(402, payload), own_key=True, secret=USER_KEY)
-    assert own.code == "quota"
+    assert own.code == "free_exhausted"
     assert "sua conta CLōD" in own.message and "meia-noite (UTC)" in own.message
-    assert "3 vídeos" in own.message
+    assert "3 vídeos" in own.message and "outra chave na mesma conta" in own.message
     # O Retry-After do CLōD, quando presente, é respeitado.
     with_header = clod_video._error_from_response(_response(402, payload, {"retry-after": "3600"}))
     assert with_header.retry_after == 3600.0
@@ -1265,7 +1265,7 @@ def test_video_with_user_key_quota_exhausted_from_real_api_refunds_slot_and_keep
         assert created.status_code == 200, created.text
         failed = wait_video(client, created.json()["video"]["id"])
         assert failed["status"] == "failed"
-        assert failed["error"]["code"] == "quota"
+        assert failed["error"]["code"] == "free_exhausted"
         assert "sua conta CLōD" in failed["error"]["message"]
         assert "meia-noite (UTC)" in failed["error"]["message"]
         assert USER_KEY not in str(failed)
@@ -1273,3 +1273,178 @@ def test_video_with_user_key_quota_exhausted_from_real_api_refunds_slot_and_keep
         assert status["video"]["own_today"] == 0 and status["video"]["own_remaining"] == 3
         assert status["video"]["global_today"] == 0
         assert status["services"]["video"]["state"] == "ok"
+
+
+def test_video_own_quota_is_per_key_and_new_key_is_not_blocked_by_old_key(tmp_path, clod_stub):
+    settings = make_settings(tmp_path, daily_video_requests_per_user=1, daily_video_requests_global=1)
+    other_key = "clod-outra-conta-0987654321-abcdefghijklmnopqrstuvwxyz-zyxwvutsrq"
+    third_key = "clod-terceira-chave-1122334455-abcdefghijklmnopqrstuvwxyz-qwerty"
+    with TestClient(create_app(settings, fake_providers()), client=("203.0.113.108", 5000)) as client:
+        first = client.post(
+            "/api/videos", json={"prompt": "Vídeo com a primeira chave"},
+            headers={"X-Clod-Key": USER_KEY},
+        )
+        assert first.status_code == 200, first.text
+        assert wait_video(client, first.json()["video"]["id"])["status"] == "ok"
+
+        blocked = client.post(
+            "/api/videos", json={"prompt": "Outro vídeo com a mesma chave"},
+            headers={"X-Clod-Key": USER_KEY},
+        )
+        assert blocked.status_code == 429
+        err = blocked.json()["error"]
+        assert err["code"] == "daily_video_limit_user"
+        assert "Esta chave" in err["message"] and "outra chave na mesma conta" in err["message"]
+        assert len(clod_stub["submitted"]) == 1
+
+        # Chave nova de outra conta CLōD não herda o contador local da chave anterior
+        # (quem limita a cota real da conta é o próprio CLōD).
+        second = client.post(
+            "/api/videos", json={"prompt": "Vídeo com a segunda chave"},
+            headers={"X-Clod-Key": other_key},
+        )
+        assert second.status_code == 200, second.text
+        assert wait_video(client, second.json()["video"]["id"])["status"] == "ok"
+        assert clod_stub["submitted"][-1]["api_key"] == other_key
+
+        status = client.get("/api/status").json()
+        assert status["video"]["own_today"] == 2
+        with sqlite3.connect(settings.db_path) as conn:
+            rows = conn.execute("SELECT scope FROM api_requests WHERE kind = 'video_own'").fetchall()
+            blob = " ".join(str(row[0]) for row in rows)
+        assert {row[0] for row in rows} == {
+            clod_video.api_key_fingerprint(USER_KEY, settings.secret_key),
+            clod_video.api_key_fingerprint(other_key, settings.secret_key),
+        }
+        assert all(len(str(row[0])) == 32 for row in rows)
+        assert USER_KEY not in blob and other_key not in blob
+
+        # Chave nova da MESMA conta CLōD: em vez de ser barrada pelo contador local,
+        # a tentativa chega ao CLōD, que recusa a cota grátis da conta e devolve o erro certo.
+        clod_stub["submit_error"] = clod_video._error_from_response(_response(402, {
+            "error": {
+                "code": "insufficient_quota",
+                "message": (
+                    "Your free videos for today are used up (they reset at midnight UTC). "
+                    "Insufficient balance for this video."
+                ),
+            },
+        }), own_key=True, secret=third_key)
+        third = client.post(
+            "/api/videos", json={"prompt": "Vídeo com a terceira chave"},
+            headers={"X-Clod-Key": third_key},
+        )
+        assert third.status_code == 200, third.text
+        failed = wait_video(client, third.json()["video"]["id"])
+        assert failed["status"] == "failed"
+        assert failed["error"]["code"] == "free_exhausted"
+        assert "sua conta CLōD" in failed["error"]["message"]
+        assert "por conta" in failed["error"]["message"]
+        assert "outra chave na mesma conta" in failed["error"]["message"]
+        assert clod_stub["submitted"][-1]["api_key"] == third_key
+        assert third_key not in str(failed)
+        # A vaga reservada é devolvida quando o CLōD recusa a cota.
+        assert client.get("/api/status").json()["video"]["own_today"] == 2
+
+
+def test_frontend_own_key_uses_free_exhausted_and_not_local_own_remaining():
+    from pathlib import Path
+
+    js = (Path(__file__).resolve().parents[1] / "static" / "js" / "app.js").read_text(encoding="utf-8")
+    # Só a cota grátis esgotada marca a conta como esgotada no dia; erros de orçamento/saldo não.
+    assert "err.code === 'free_exhausted'" in js
+    assert "err.code === 'quota'" not in js
+    # O contador local agregado de /api/status não bloqueia a geração com chave própria.
+    assert ".own_remaining" not in js
+
+
+def test_interrupted_video_refunds_reserved_quota_after_restart(tmp_path, clod_stub):
+    from app.config import utc_day_start
+    from app.security import client_id_from_cookie
+
+    settings = make_settings(tmp_path, daily_video_requests_per_user=1)
+    scope = clod_video.api_key_fingerprint(USER_KEY, settings.secret_key)
+    with TestClient(create_app(settings, fake_providers()), client=("203.0.113.109", 5000)) as client:
+        client.get("/api/status")
+        client_cookie = client.cookies.get("jarvis_client")
+        client_id = client_id_from_cookie(client_cookie, settings.secret_key)
+        assert client_id and client_cookie
+        db = client.app.state.db
+        ok, _, reservation_id = db.reserve_request(
+            client_id, "video_own", since=utc_day_start(),
+            per_user_limit=1, global_limit=None, scope=scope,
+        )
+        assert ok and reservation_id is not None
+        stuck = db.add_video(
+            client_id=client_id, prompt="Cena interrompida pelo reinício", provider="clod",
+            model="clod/ltx-2p5", seconds=5, status="processing", request_id=reservation_id,
+        )
+        assert db.count_requests(client_id, "video_own", utc_day_start(), scope=scope) == 1
+    # O novo processo marca o vídeo como interrompido e devolve a reserva ligada a ele.
+    with TestClient(create_app(settings, fake_providers()), client=("203.0.113.109", 5000)) as client2:
+        client2.cookies.set("jarvis_client", client_cookie)
+        db2 = client2.app.state.db
+        interrupted = db2.get_video(stuck["id"])
+        assert interrupted["status"] == "failed" and interrupted["error_code"] == "interrupted"
+        assert db2.count_requests(client_id, "video_own", utc_day_start(), scope=scope) == 0
+
+        # A vaga devolvida pode ser usada de novo com a mesma chave no mesmo dia.
+        retry = client2.post(
+            "/api/videos", json={"prompt": "Nova tentativa depois do reinício"},
+            headers={"X-Clod-Key": USER_KEY},
+        )
+        assert retry.status_code == 200, retry.text
+        assert wait_video(client2, retry.json()["video"]["id"])["status"] == "ok"
+
+
+def test_reserve_request_scope_separates_quota_per_key(tmp_path):
+    from app.db import Database
+
+    db = Database(tmp_path / "data" / "jarvis.db")
+    since = time.time() - 10
+    ok_a, _, _ = db.reserve_request(
+        "cli", "video_own", since=since, per_user_limit=1, global_limit=None, scope="chave-a"
+    )
+    assert ok_a
+    blocked_a, reason_a, _ = db.reserve_request(
+        "cli", "video_own", since=since, per_user_limit=1, global_limit=None, scope="chave-a"
+    )
+    assert not blocked_a and reason_a == "user"
+    ok_b, _, _ = db.reserve_request(
+        "cli", "video_own", since=since, per_user_limit=1, global_limit=None, scope="chave-b"
+    )
+    assert ok_b
+    assert db.count_requests("cli", "video_own", since, scope="chave-a") == 1
+    assert db.count_requests("cli", "video_own", since, scope="chave-b") == 1
+    assert db.count_requests("cli", "video_own", since) == 2
+    assert db.count_requests_global("video_own", since) == 2
+    # A chave em si nunca é usada como escopo/identificador no banco.
+    assert clod_video.api_key_fingerprint(USER_KEY, "s" * 48) != USER_KEY
+    assert len(clod_video.api_key_fingerprint(USER_KEY, "s" * 48)) == 32
+
+
+def test_legacy_api_requests_scope_migration_keeps_old_rows_out_of_new_key_quota(tmp_path):
+    from app.db import Database
+
+    path = tmp_path / "data" / "jarvis.db"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with sqlite3.connect(path) as conn:
+        conn.execute(
+            "CREATE TABLE api_requests (id INTEGER PRIMARY KEY AUTOINCREMENT, "
+            "client_id TEXT NOT NULL, kind TEXT NOT NULL, created_at REAL NOT NULL)"
+        )
+        conn.execute(
+            "INSERT INTO api_requests (client_id, kind, created_at) VALUES (?, ?, ?)",
+            ("cli", "video_own", time.time()),
+        )
+    db = Database(path)
+    with sqlite3.connect(path) as conn:
+        columns = {row[1] for row in conn.execute("PRAGMA table_info(api_requests)")}
+    assert "scope" in columns
+    # A reserva antiga (sem escopo) continua no uso geral, mas não bloqueia uma chave nova.
+    assert db.count_requests("cli", "video_own", 0) == 1
+    assert db.count_requests("cli", "video_own", 0, scope="chave-nova") == 0
+    ok, _, _ = db.reserve_request(
+        "cli", "video_own", since=0, per_user_limit=1, global_limit=None, scope="chave-nova"
+    )
+    assert ok

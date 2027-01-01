@@ -88,7 +88,8 @@ CREATE TABLE IF NOT EXISTS videos (
     created_at REAL NOT NULL,
     updated_at REAL NOT NULL,
     completed_at REAL,
-    latency_ms INTEGER
+    latency_ms INTEGER,
+    request_id INTEGER
 );
 CREATE INDEX IF NOT EXISTS idx_video_client ON videos(client_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_video_status ON videos(status);
@@ -97,7 +98,8 @@ CREATE TABLE IF NOT EXISTS api_requests (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     client_id TEXT NOT NULL,
     kind TEXT NOT NULL,
-    created_at REAL NOT NULL
+    created_at REAL NOT NULL,
+    scope TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS idx_req_client_kind ON api_requests(client_id, kind, created_at);
 CREATE INDEX IF NOT EXISTS idx_req_kind_time ON api_requests(kind, created_at);
@@ -188,11 +190,20 @@ class Database:
                 ("story_title", "TEXT"),
                 ("scene_number", "INTEGER"),
                 ("continued", "INTEGER NOT NULL DEFAULT 0"),
+                ("request_id", "INTEGER"),
             ):
                 if name not in video_columns:
                     conn.execute(f"ALTER TABLE videos ADD COLUMN {name} {ddl}")
             conn.execute(
                 "CREATE INDEX IF NOT EXISTS idx_video_story ON videos(client_id, story_id, scene_number)"
+            )
+            # Migração suave para bancos anteriores ao identificador de cota por chave CLōD.
+            request_columns = {row["name"] for row in conn.execute("PRAGMA table_info(api_requests)").fetchall()}
+            if "scope" not in request_columns:
+                conn.execute("ALTER TABLE api_requests ADD COLUMN scope TEXT NOT NULL DEFAULT ''")
+            conn.execute(
+                "CREATE INDEX IF NOT EXISTS idx_req_client_kind_scope "
+                "ON api_requests(client_id, kind, scope, created_at)"
             )
             conn.commit()
 
@@ -312,12 +323,19 @@ class Database:
                 (client_id, kind, time.time()),
             )
 
-    def count_requests(self, client_id: str, kind: str, since: float) -> int:
+    def count_requests(self, client_id: str, kind: str, since: float, *, scope: str | None = None) -> int:
         with closing(self._connect()) as conn:
-            row = conn.execute(
-                "SELECT COUNT(*) AS n FROM api_requests WHERE client_id = ? AND kind = ? AND created_at >= ?",
-                (client_id, kind, since),
-            ).fetchone()
+            if scope is None:
+                row = conn.execute(
+                    "SELECT COUNT(*) AS n FROM api_requests WHERE client_id = ? AND kind = ? AND created_at >= ?",
+                    (client_id, kind, since),
+                ).fetchone()
+            else:
+                row = conn.execute(
+                    "SELECT COUNT(*) AS n FROM api_requests "
+                    "WHERE client_id = ? AND kind = ? AND scope = ? AND created_at >= ?",
+                    (client_id, kind, scope, since),
+                ).fetchone()
         return int(row["n"])
 
     def count_requests_global(self, kind: str, since: float) -> int:
@@ -329,21 +347,24 @@ class Database:
 
     def reserve_request(
         self, client_id: str, kind: str, *, since: float, per_user_limit: int,
-        global_limit: int | None,
+        global_limit: int | None, scope: str = "",
     ) -> tuple[bool, str, int | None]:
         """Reserva uma vaga da cota diária de forma atômica (evita corrida entre pedidos simultâneos).
 
         Retorna ``(ok, motivo, id_da_reserva)``; o id permite desfazer exatamente esta reserva
         se a geração falhar, mesmo com outros pedidos do mesmo cliente em andamento.
         ``global_limit=None`` pula a cota global (usado pelos vídeos com a chave CLōD do
-        próprio usuário, que não consomem a cota compartilhada do servidor).
+        próprio usuário, que não consomem a cota compartilhada do servidor). ``scope`` separa
+        a cota por chave CLōD (impressão digital; nunca a chave em si): trocar de chave começa
+        um contador novo, e a mesma chave permanece limitada em qualquer navegador.
         """
         with closing(self._connect()) as conn:
             conn.execute("BEGIN IMMEDIATE")
             try:
                 user_count = conn.execute(
-                    "SELECT COUNT(*) AS n FROM api_requests WHERE client_id = ? AND kind = ? AND created_at >= ?",
-                    (client_id, kind, since),
+                    "SELECT COUNT(*) AS n FROM api_requests "
+                    "WHERE client_id = ? AND kind = ? AND scope = ? AND created_at >= ?",
+                    (client_id, kind, scope, since),
                 ).fetchone()["n"]
                 if int(user_count) >= per_user_limit:
                     conn.rollback()
@@ -356,8 +377,8 @@ class Database:
                         conn.rollback()
                         return False, "global", None
                 cur = conn.execute(
-                    "INSERT INTO api_requests (client_id, kind, created_at) VALUES (?, ?, ?)",
-                    (client_id, kind, time.time()),
+                    "INSERT INTO api_requests (client_id, kind, created_at, scope) VALUES (?, ?, ?, ?)",
+                    (client_id, kind, time.time(), scope),
                 )
                 conn.commit()
                 return True, "ok", int(cur.lastrowid)
@@ -508,6 +529,7 @@ class Database:
         seconds: int | None, status: str = "queued", video_id: str | None = None,
         story_id: str | None = None, story_title: str | None = None,
         scene_number: int | None = None, continued: bool = False,
+        request_id: int | None = None,
     ) -> dict[str, Any]:
         video_id = video_id or uuid.uuid4().hex
         now = time.time()
@@ -516,12 +538,13 @@ class Database:
                 """
                 INSERT INTO videos (
                     id, client_id, prompt, provider, model, seconds, status,
-                    story_id, story_title, scene_number, continued, created_at, updated_at
+                    story_id, story_title, scene_number, continued, created_at, updated_at,
+                    request_id
                 )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (video_id, client_id, prompt, provider, model, seconds, status,
-                 story_id, story_title, scene_number, 1 if continued else 0, now, now),
+                 story_id, story_title, scene_number, 1 if continued else 0, now, now, request_id),
             )
         return {
             "id": video_id, "client_id": client_id, "prompt": prompt, "provider": provider, "model": model,
@@ -530,6 +553,7 @@ class Database:
             "height": None, "duration_seconds": None, "error_code": None, "error_message": None,
             "story_id": story_id, "story_title": story_title, "scene_number": scene_number,
             "continued": bool(continued), "completed_at": None, "latency_ms": None,
+            "request_id": request_id,
         }
 
     def next_scene_number(self, client_id: str, story_id: str) -> int:
@@ -582,9 +606,22 @@ class Database:
             return dict(row)
 
     def fail_unfinished_videos(self, message: str) -> int:
-        """Marca vídeos que ficaram presos em fila/processamento após um reinício do servidor."""
+        """Marca vídeos presos em fila/processamento após reinício e devolve as vagas reservadas.
+
+        Um vídeo interrompido por reinício nunca chegou a consumir a cota do CLōD; sem devolver
+        a reserva, o usuário ficava com o contador diário cheio mesmo sem ter gerado nada.
+        """
         now = time.time()
         with closing(self._connect()) as conn, conn:
+            stuck = conn.execute(
+                "SELECT id, client_id, request_id FROM videos WHERE status IN ('queued', 'processing')"
+            ).fetchall()
+            for row in stuck:
+                if row["request_id"] is not None:
+                    conn.execute(
+                        "DELETE FROM api_requests WHERE id = ? AND client_id = ?",
+                        (row["request_id"], row["client_id"]),
+                    )
             cur = conn.execute(
                 """
                 UPDATE videos SET status = 'failed', error_code = 'interrupted', error_message = ?,

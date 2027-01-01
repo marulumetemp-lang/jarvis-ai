@@ -9,6 +9,8 @@ MP4 é baixado ao final.
 """
 from __future__ import annotations
 
+import hashlib
+import hmac
 import json
 import time
 from typing import Any
@@ -30,8 +32,9 @@ FREE_EXHAUSTED_MESSAGE = (
     "Os vídeos grátis de hoje já foram usados. O limite é renovado à meia-noite (UTC)."
 )
 OWN_KEY_FREE_EXHAUSTED_MESSAGE = (
-    "Os vídeos grátis de hoje da sua conta CLōD já foram usados (cada conta CLōD tem 3 vídeos "
-    "grátis por dia). O limite é renovado à meia-noite (UTC)."
+    "Os vídeos grátis de hoje da sua conta CLōD já foram usados (são 3 vídeos grátis por conta "
+    "CLōD por dia; gerar outra chave na mesma conta não renova a cota). O limite é renovado à "
+    "meia-noite (UTC)."
 )
 
 # Mensagens específicas quando a chave usada é a da conta CLōD do próprio usuário.
@@ -100,7 +103,7 @@ _ERROR_MAP: dict[str, tuple[str, str]] = {
         "quota",
         "O serviço de vídeo precisa de uma verificação única da conta antes de liberar os vídeos grátis.",
     ),
-    "free_requests_exhausted": ("quota", FREE_EXHAUSTED_MESSAGE),
+    "free_requests_exhausted": ("free_exhausted", FREE_EXHAUSTED_MESSAGE),
     "rate_limit_exceeded": (
         "rate_limited",
         "Muitas solicitações ao serviço de vídeo em pouco tempo. Aguarde alguns instantes e tente novamente.",
@@ -139,6 +142,22 @@ def normalize_api_key(value: Any) -> str | None:
     if not all(0x21 <= ord(ch) <= 0x7E for ch in key):
         return None
     return key
+
+
+def api_key_fingerprint(api_key: str, secret: str = "") -> str:
+    """Impressão digital estável da chave (HMAC-SHA256), usada só para contar a cota diária.
+
+    A chave em si nunca é persistida: o banco guarda apenas este identificador de 32 caracteres
+    hexadecimais, que permite aplicar o limite de 3 vídeos/dia por chave/conta CLōD (trocar de
+    chave não herda o contador da chave anterior e a mesma chave continua limitada em qualquer
+    navegador). O prefixo separa esta finalidade dos cookies assinados que usam o mesmo segredo.
+    """
+    message = b"jarvis:clod-quota:v1:" + api_key.encode("utf-8")
+    if secret:
+        digest = hmac.new(secret.encode("utf-8"), message, hashlib.sha256).hexdigest()
+    else:
+        digest = hashlib.sha256(message).hexdigest()
+    return digest[:32]
 
 
 def redact_secret(text: str, secret: str | None) -> str:
@@ -196,7 +215,9 @@ def _error_from_response(
         if retry_after is None:
             retry_after = max(1.0, 86400.0 - (time.time() % 86400.0))
         message = OWN_KEY_FREE_EXHAUSTED_MESSAGE if own_key else FREE_EXHAUSTED_MESSAGE
-        return ClodVideoError("quota", message, retry_after=retry_after, http_status=res.status_code, detail=detail)
+        return ClodVideoError(
+            "free_exhausted", message, retry_after=retry_after, http_status=res.status_code, detail=detail
+        )
     if own_key and raw_code in _OWN_KEY_ERROR_MAP:
         code, message = _OWN_KEY_ERROR_MAP[raw_code]
         return ClodVideoError(code, message, retry_after=retry_after, http_status=res.status_code, detail=detail)

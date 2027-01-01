@@ -9,7 +9,10 @@ vídeos/dia, renovadas à meia-noite UTC e reservadas de forma atômica antes do
   (por usuário e global), registrados como ``video``;
 * chave do próprio usuário (``api_key`` vinda do cabeçalho ``X-Clod-Key``): 3 vídeos/dia
   na conta CLōD dele, sem consumir a cota compartilhada do servidor, registrados como
-  ``video_own``. A chave é usada só em memória nesta tarefa; nunca é persistida.
+  ``video_own``. A chave é usada só em memória nesta tarefa; nunca é persistida. O limite
+  local é contado por uma impressão digital HMAC da chave (``scope`` em ``api_requests``),
+  então conectar outra chave não herda o contador da anterior; quem limita a cota real da
+  conta CLōD (3/dia por conta, mesmo com chaves diferentes) é o próprio CLōD.
 """
 from __future__ import annotations
 
@@ -366,6 +369,7 @@ class VideoService:
                 f"A descrição do vídeo excede o limite de {self.settings.max_video_prompt_chars} caracteres.",
             )
         own_key = api_key is not None
+        quota_scope = ""
         if own_key:
             normalized_key = clod_video.normalize_api_key(api_key)
             if normalized_key is None:
@@ -380,6 +384,9 @@ class VideoService:
                     503, "video_not_configured",
                     "A geração de vídeos com a sua conta CLōD não está disponível neste servidor agora.",
                 )
+            # A cota local é por chave (impressão digital, nunca a chave): trocar de chave
+            # começa um contador novo; o CLōD continua sendo quem limita a conta de verdade.
+            quota_scope = clod_video.api_key_fingerprint(api_key, self.settings.secret_key)
         elif not self.settings.video_configured:
             raise AppError(
                 503, "video_not_configured",
@@ -411,9 +418,18 @@ class VideoService:
                 client_id, reservation_kind, since=day_start,
                 per_user_limit=self.settings.daily_video_requests_per_user,
                 global_limit=None if own_key else self.settings.daily_video_requests_global,
+                scope=quota_scope,
             )
             if not ok:
                 if reason == "user":
+                    if own_key:
+                        raise AppError(
+                            429, "daily_video_limit_user",
+                            f"Esta chave já gerou os {self.settings.daily_video_requests_per_user} vídeos grátis "
+                            "de hoje pelo JARVIS. O limite gratuito do CLōD é por conta (3 vídeos por dia): "
+                            "gerar outra chave na mesma conta não renova a cota. Use outra conta CLōD ou "
+                            "aguarde a meia-noite (UTC).",
+                        )
                     raise AppError(
                         429, "daily_video_limit_user",
                         f"Você atingiu o limite diário de {self.settings.daily_video_requests_per_user} vídeos grátis. "
@@ -431,6 +447,7 @@ class VideoService:
                 story_title=story_ctx["story_title"] if story_ctx else None,
                 scene_number=story_ctx["scene_number"] if story_ctx else None,
                 continued=bool(story_ctx and story_ctx["continued"]),
+                request_id=reservation_id,
             )
             effective_prompt = story_ctx["effective_prompt"] if story_ctx else text
             image = story_ctx["start_frame"] if story_ctx else None
