@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+from pathlib import Path
 
 from fastapi.testclient import TestClient
 
@@ -552,12 +553,16 @@ def test_support_stored_without_smtp(make_client):
     data = res.json()
     assert data["status"] == "stored"
     assert data["email_sent"] is False
-    assert "não está configurado" in data["message"]
+    assert "não está ativo" in data["message"]
+    assert "GitHub" in data["message"]
+    assert "SMTP_" not in data["message"]
     assert "enviada" not in data["message"].lower()
     ticket = client.app.state.db.get_ticket(data["ticket_id"])
     assert ticket["status"] == "stored" and ticket["email_sent"] == 0
     assert ticket["subject"] == "Dúvida sobre imagens"
     assert ticket["email"] == "pessoa@exemplo.com"
+    page = Path(__file__).resolve().parents[1].joinpath("static", "index.html").read_text(encoding="utf-8")
+    assert 'id="supportGithubHint"' in page and "/marulumetemp-lang/jarvis-ai/issues/new/choose" in page
 
 
 def _configure_smtp(settings):

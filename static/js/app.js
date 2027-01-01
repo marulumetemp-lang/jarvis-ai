@@ -27,6 +27,7 @@
   };
   const ACCEPTED_IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/webp'];
   const DEFAULT_VISION_PROMPT = 'Analise a imagem e descreva o que você vê.';
+  const SUPPORT_ISSUES_URL = 'https://github.com/marulumetemp-lang/jarvis-ai/issues/new/choose';
 
   const store = {
     get(key, fallback = null) {
@@ -649,9 +650,12 @@
   function renderEmailNote() {
     const note = $('#emailNote');
     if (!note || !state.status) return;
-    note.textContent = state.status.email_configured
+    const emailOn = !!state.status.email_configured;
+    note.textContent = emailOn
       ? 'Envio de e-mail ativo: sua mensagem é encaminhada por SMTP para a caixa de entrada do suporte.'
-      : 'Envio de e-mail ainda não configurado no servidor: a mensagem fica registrada com protocolo, mas não é encaminhada por e-mail.';
+      : 'O envio automático de e-mail não está ativo neste servidor: a mensagem fica registrada com protocolo, mas ninguém é notificado por e-mail.';
+    const hint = $('#supportGithubHint');
+    if (hint) hint.hidden = emailOn;
   }
 
   async function loadModels() {
@@ -1991,13 +1995,23 @@
   }
 
   // ================================================================== SUPORTE
-  function supportAlert(message, type = 'err') {
+  function supportAlert(message, type = 'err', link = null) {
     const box = $('#supportAlert');
     if (!box) return;
     clearNode(box);
     box.className = 'support-alert' + (type === 'ok' ? ' is-ok' : type === 'warn' ? ' is-warn' : '');
-    box.appendChild(icon(type === 'ok' ? 'check' : type === 'warn' ? 'alert' : 'alert'));
-    box.appendChild(make('span', '', message));
+    box.appendChild(icon(type === 'ok' ? 'check' : 'alert'));
+    const body = make('div', 'support-alert-body');
+    body.appendChild(make('span', '', message));
+    if (link && link.href) {
+      body.appendChild(document.createTextNode(' '));
+      const a = make('a', 'support-alert-link', link.label || 'Abrir link');
+      a.href = link.href;
+      a.target = '_blank';
+      a.rel = 'noopener noreferrer';
+      body.appendChild(a);
+    }
+    box.appendChild(body);
     box.hidden = false;
   }
 
@@ -2024,7 +2038,8 @@
     try {
       const res = await api('/api/support', { method: 'POST', body: { subject, message, email: email || null }, timeout: 45000 });
       const type = res.email_sent ? 'ok' : 'warn';
-      supportAlert(res.message || 'Mensagem registrada.', type);
+      const supportLink = res.email_sent ? null : { href: SUPPORT_ISSUES_URL, label: 'Abrir uma issue no GitHub' };
+      supportAlert(res.message || 'Mensagem registrada.', type, supportLink);
       subjectEl.value = '';
       emailEl.value = '';
       messageEl.value = '';

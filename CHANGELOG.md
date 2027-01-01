@@ -2,6 +2,12 @@
 
 Todas as mudanças relevantes deste projeto são registradas aqui. O formato segue, de forma resumida, [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e o projeto usa [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
+## [Não lançado]
+
+### Alterado
+
+- **Formulário de suporte sem SMTP:** a resposta da API não expõe mais nomes de variáveis técnicas ao visitante; a interface informa que o envio automático de e-mail não está ativo e oferece um link para abrir uma issue no GitHub (canal público de suporte).
+
 ## [1.0.0] - 2027-01-01
 
 Primeira versão pública do JARVIS AI.

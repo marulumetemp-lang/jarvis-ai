@@ -103,7 +103,7 @@ python -m pytest -q
 | Resiliência | Se o provedor principal falhar, o JARVIS tenta outro provedor configurado — cada um no máximo uma vez (com no máximo 1 nova tentativa em erro transitório). |
 | Limites | Limites por minuto e por dia (por navegador e globais), limite de concorrência, tamanho de entrada/saída, histórico reduzido e proteção contra abuso. |
 | Uso | Tokens **medidos** informados pelo provedor são somados; respostas sem metadados de uso são sinalizadas e não entram na soma de tokens. |
-| Suporte | Perguntas frequentes + formulário que registra o ticket e tenta enviar por SMTP (Gmail). Só informa "enviada" depois que o servidor SMTP aceita a mensagem. |
+| Suporte | Perguntas frequentes + formulário que registra o ticket e tenta enviar por SMTP (Gmail). Só informa "enviada" depois que o servidor SMTP aceita a mensagem; sem SMTP, avisa que o e-mail não foi enviado e oferece abrir uma issue no GitHub. |
 | Acesso | **Público e livre por padrão** (`JARVIS_OPEN_ACCESS=true`): qualquer pessoa usa o site sem login. Opcionalmente, `JARVIS_ACCESS_CODE` reativa a tela de login com código; sem código e sem acesso aberto, só aceita requisições diretas de `127.0.0.1`/`::1`. |
 
 ### Como o fallback de IA funciona
@@ -311,7 +311,7 @@ Os limites diários contam apenas requisições **bem-sucedidas** desde a meia-n
 | `SUPPORT_TO_EMAIL` | E-mail que recebe os tickets. |
 | `SMTP_USE_TLS` | `true` (padrão) usa STARTTLS; `false` para servidor sem TLS. |
 
-Sem essas variáveis o formulário continua funcionando: o ticket é gravado no banco com um protocolo (`#N`) e a interface avisa claramente que o e-mail **não** foi enviado.
+Sem essas variáveis o formulário continua funcionando: o ticket é gravado no banco com um protocolo (`#N`), a interface avisa claramente que o e-mail **não** foi enviado (sem expor nomes de variáveis técnicas ao visitante) e mostra um link para abrir uma issue no GitHub, que é o canal público de suporte do projeto.
 
 ### Outros
 
@@ -350,7 +350,7 @@ $env:RUN_LIVE_TESTS = "1"; python -m pytest -q tests/test_live.py
 5. **Configurações:** confira modelo selecionado, uso do dia, saúde dos provedores e "Sair".
 6. **Imagens:** descreva uma cena e clique em "Gerar imagem". Se o provedor tiver cota, a imagem aparece, fica na galeria e pode ser baixada/excluída. Sem cota, deve aparecer um erro específico de imagem (não uma imagem falsa).
 6.1. **Análise de imagem:** no chat, clique no clipe (ou cole uma imagem com Ctrl+V), escolha um PNG/JPG/WEBP de até 5 MB, escreva "O que aparece nesta imagem?" (ou deixe em branco) e envie. A imagem aparece no balão do usuário e a resposta deve descrever o conteúdo real da imagem; a mensagem seguinte mantém a imagem no contexto.
-7. **Suporte:** abra o FAQ e envie o formulário. Sem SMTP, deve dizer que o ticket foi registrado com protocolo, mas que o e-mail não foi encaminhado. Com SMTP configurado, o texto só pode dizer "enviada" após aceite real do servidor.
+7. **Suporte:** abra o FAQ e envie o formulário. Sem SMTP, deve dizer que o ticket foi registrado com protocolo, mas que o envio automático de e-mail não está ativo, e mostrar o link para abrir uma issue no GitHub. Com SMTP configurado, o texto só pode dizer "enviada" após aceite real do servidor.
 8. **Celular:** reduza a janela ou abra no celular; o menu vira gaveta e o layout se adapta sem rolagem horizontal.
 
 ---
@@ -431,7 +431,7 @@ Comportamento do endpoint `POST /api/support`:
 
 - `status: "sent"` e `email_sent: true` **somente** depois que o servidor SMTP aceita a mensagem.
 - `status: "email_failed"` e `email_sent: false` se o SMTP recusar (o ticket é mantido no banco com o erro, visível apenas no servidor; a interface não diz "enviada").
-- `status: "stored"` e `email_sent: false` se o SMTP não estiver configurado.
+- `status: "stored"` e `email_sent: false` se o SMTP não estiver configurado. A resposta não cita nomes de variáveis técnicas e a interface mostra um link para abrir uma issue no GitHub.
 - O erro técnico do SMTP fica salvo só no banco local; a resposta à interface é genérica e segura.
 - Limite: `DAILY_SUPPORT_PER_HOUR` mensagens por hora por navegador e tamanho máximo de 120 caracteres no assunto e 4.000 na mensagem.
 
@@ -614,7 +614,7 @@ sudo certbot --nginx -d seu-dominio.com
 | Resposta sem contagem de tokens | O provedor não retornou metadados de uso. | É apenas informativo: a resposta é válida, o app não inventa contadores e não soma tokens nesse caso. |
 | Botão do microfone desabilitado ou "não suportado" | Navegador sem `SpeechRecognition` (ex.: Firefox) ou página em `http://` fora de localhost. | Use Chrome/Edge em `localhost` ou publique com HTTPS; digite o texto como alternativa. |
 | Nenhuma voz na leitura | Sistema sem vozes instaladas ou síntese bloqueada pelo navegador. | Instale vozes/idiomas no sistema, interaja com a página antes de ouvir (política de autoplay) ou use outro navegador. |
-| Suporte: "e-mail ainda não está configurado" | Variáveis `SMTP_*`/`SUPPORT_TO_EMAIL` ausentes. | Configure o Gmail com Senha de App (seção 9) e reinicie. O ticket já ficou registrado no banco. |
+| Suporte: "envio automático de e-mail não está ativo neste servidor" | Variáveis `SMTP_*`/`SUPPORT_TO_EMAIL` ausentes. | Configure o Gmail com Senha de App (seção 9) e reinicie. O ticket já ficou registrado no banco (no plano free do Render, sem disco persistente, ele pode se perder em reinícios/deploys). Enquanto isso, o formulário oferece abrir uma issue no GitHub. |
 | Suporte: "falhou ao enviar o e-mail" | Credenciais SMTP erradas, senha normal em vez de Senha de App, TLS/porta incorretos ou rede bloqueando. | Verifique `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_PORT` (587 com `SMTP_USE_TLS=true`) e veja o erro salvo no ticket (tabela `support_tickets`, campo `email_error`). |
 | "Endereço já em uso" ao iniciar | Porta 8000 ocupada. | `$env:PORT="8001"; python run.py` ou encerre o processo anterior. |
 | Interface pede login mesmo com o código certo | `.env` não foi recarregado (servidor antigo) ou `JARVIS_ACCESS_CODE` tem espaços. | Reinicie o servidor; evite espaços/aspas desnecessárias no valor. |

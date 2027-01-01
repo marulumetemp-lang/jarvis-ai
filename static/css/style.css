@@ -679,6 +679,10 @@ table { border-collapse: collapse; }
 .support-alert[hidden] { display: none; }
 .support-form .btn-block { margin-top: 14px; }
 .form-note { margin-top: 10px; font-family: var(--font-mono); font-size: 0.62rem; line-height: 1.65; color: var(--muted-2); }
+.form-note[hidden] { display: none; }
+.form-note a { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
+.support-alert-body { min-width: 0; }
+.support-alert-link { color: inherit; font-weight: 700; text-decoration: underline; text-underline-offset: 2px; overflow-wrap: anywhere; }
 
 /* ============================================================
    DRAWER (CONFIGURAÇÕES)

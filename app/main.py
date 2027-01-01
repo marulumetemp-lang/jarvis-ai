@@ -470,9 +470,8 @@ def create_app(settings: Settings | None = None, providers: list | None = None) 
             return {
                 "ticket_id": ticket_id, "status": "stored", "email_sent": False,
                 "message": (
-                    f"Mensagem registrada no servidor (protocolo #{ticket_id}), mas o envio de e-mail ainda não está "
-                    "configurado. O proprietário precisa configurar SMTP_HOST, SMTP_USER, SMTP_PASSWORD e "
-                    "SUPPORT_TO_EMAIL para receber os avisos por e-mail."
+                    f"Mensagem registrada no servidor (protocolo #{ticket_id}), mas o envio automático de e-mail "
+                    "não está ativo neste servidor. Para falar com a equipe, abra uma issue no GitHub."
                 ),
             }
 
