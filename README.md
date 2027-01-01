@@ -1,4 +1,4 @@
-# JARVIS AI — Criado por Daniel
+﻿# JARVIS AI — Criado por Daniel
 
 Assistente pessoal de IA com visual **ELITE** (preto, vermelho e branco), chat em tempo real, geração real de imagens, voz pelo navegador (fala e escuta), histórico de conversas, painel de configurações e suporte com envio real de e-mail.
 
@@ -81,7 +81,7 @@ jarvis-ai/
 ├── .env.example             # Modelo de configuração (sem segredos)
 ├── .gitignore / .dockerignore
 ├── Dockerfile               # Imagem pronta para deploy
-├── render.yaml              # Blueprint de deploy no Render (Docker + disco persistente)
+├── render.yaml              # Blueprint de deploy no Render (Docker, grátis por padrão)
 └── pytest.ini
 ```
 
@@ -379,19 +379,19 @@ docker run -d --name jarvis-ai -p 8000:8000 \
 
 ### Opção B — Render (recomendado, com `render.yaml`)
 
-O projeto inclui um **Blueprint** (`render.yaml`) que já configura o serviço Docker, o health check, as variáveis não secretas, o `JARVIS_SECRET_KEY` gerado aleatoriamente pela plataforma e um **disco persistente de 1 GB** montado em `/app/data` (plano Starter). O `docker-entrypoint.py` ajusta o dono desse disco para o usuário `jarvis` antes de iniciar o app.
+O projeto inclui um **Blueprint** (`render.yaml`) que já configura o serviço Docker, o health check, as variáveis não secretas e o `JARVIS_SECRET_KEY` gerado aleatoriamente pela plataforma. A configuração padrão usa o **plano gratuito (`plan: free`)**, com endereço permanente `https://<nome>.onrender.com` e sem custo.
 
 1. Envie o projeto para um repositório **privado** no GitHub (o `.gitignore` já protege `.env` e `data/`).
-2. No Render, clique em **New → Blueprint**, conecte o repositório e aplique o blueprint.
+2. No Render, clique em **New → Blueprint Instance**, conecte o repositório e aplique o blueprint.
 3. Quando o Render pedir os valores das variáveis marcadas com `sync: false`, informe:
    - `JARVIS_ACCESS_CODE`: seu código de acesso (o mesmo do `.env` ou um novo);
    - `GEMINI_API_KEY`: sua chave do Google AI Studio.
    - `JARVIS_SECRET_KEY` é gerado automaticamente pelo Render; não precisa preencher.
-4. **Custo e alternativas:** o plano Starter + disco de 1 GB são cobrados pelo Render (confira os preços atuais no site; o disco exige plano pago). Para um teste **gratuito**, troque `plan: starter` por `plan: free` e remova o bloco `disk` do `render.yaml` — o sistema de arquivos gratuito é efêmero, então conversas e imagens somem a cada deploy ou reinício (as sessões continuam válidas porque `JARVIS_SECRET_KEY` é fixa).
+4. **Limitações do plano gratuito:** o Render "dorme" o serviço após cerca de 15 minutos sem acessos (o primeiro acesso depois disso demora ~30–60 s para acordar) e o sistema de arquivos é efêmero: conversas e imagens podem se perder em reinícios ou deploys (as sessões continuam válidas porque `JARVIS_SECRET_KEY` é fixa). Para manter os dados entre reinícios, use o plano pago (`plan: starter`) e descomente o bloco `disk` (disco de 1 GB em `/app/data`) no `render.yaml`; o `docker-entrypoint.py` ajusta o dono desse disco para o usuário `jarvis` antes de iniciar o app.
 5. Não defina `PORT` manualmente: a plataforma injeta a porta e o `run.py` a lê. Não use mais de uma instância/worker: o SQLite e os limitadores são locais ao processo.
 6. Depois do deploy, acesse o endereço `https://<nome>.onrender.com`, entre com o código de acesso e faça o checklist pós-publicação abaixo.
 
-> Alternativa sem Blueprint: crie um **Web Service** manualmente com **Runtime: Docker**, **Health Check Path: `/api/health`** e cadastre as variáveis do `.env` mais `HOST=0.0.0.0`, `PROXY_HEADERS=1`, `FORWARDED_ALLOW_IPS=*`, `JARVIS_DATA_DIR=/app/data` e `JARVIS_SECRET_KEY` fixa. Adicione um **Persistent Disk** em `/app/data`.
+> Alternativa sem Blueprint: crie um **Web Service** manualmente com **Runtime: Docker**, **Health Check Path: `/api/health`** e cadastre as variáveis do `.env` mais `HOST=0.0.0.0`, `PROXY_HEADERS=1`, `FORWARDED_ALLOW_IPS=*`, `JARVIS_DATA_DIR=/app/data` e `JARVIS_SECRET_KEY` fixa. Para dados persistentes, adicione um **Persistent Disk** em `/app/data` (plano pago).
 
 ### Opção C — Railway
 

@@ -1,28 +1,32 @@
 # Blueprint do Render para o JARVIS AI (https://render.com/docs/blueprint-spec).
 #
-# Como usar: New > Blueprint > conecte o repositório privado do GitHub.
+# Como usar: no Render, New > Blueprint Instance > conecte o repositório privado.
 # O Render lê este arquivo e pede os valores das variáveis marcadas com
 # "sync: false" (segredos nunca ficam no Git).
 #
-# O plano Starter + disco de 1 GB são cobrados pelo Render; o disco persistente
-# é o que mantém conversas, imagens e tickets entre deploys/reinícios.
-# Para testar de graça: troque "plan" para "free" e remova o bloco "disk"
-# (os dados serão apagados a cada deploy ou reinício do serviço).
+# Configuração padrão: plano FREE (sem custo e com endereço permanente
+# https://<nome>.onrender.com), sem disco persistente. O Render "dorme" o
+# serviço após ~15 min sem acessos e acorda no próximo acesso; o sistema de
+# arquivos é efêmero, então conversas/imagens podem se perder em reinícios ou
+# deploys (as sessões continuam válidas porque JARVIS_SECRET_KEY é fixa).
+#
+# Para dados persistentes (plano pago): troque "plan" para "starter" e
+# descomente o bloco "disk" abaixo.
 
 services:
   - type: web
     name: jarvis-ai
     runtime: docker
-    plan: starter
+    plan: free
     region: oregon
     dockerfilePath: ./Dockerfile
     dockerContext: .
     healthCheckPath: /api/health
     autoDeploy: true
-    disk:
-      name: jarvis-data
-      mountPath: /app/data
-      sizeGB: 1
+    # disk:
+    #   name: jarvis-data
+    #   mountPath: /app/data
+    #   sizeGB: 1
     envVars:
       - key: HOST
         value: 0.0.0.0
