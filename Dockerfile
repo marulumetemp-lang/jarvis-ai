@@ -30,7 +30,6 @@ ENV HOST=0.0.0.0 \
     JARVIS_DATA_DIR=/app/data
 
 EXPOSE 8000
-VOLUME ["/app/data"]
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
     CMD python -c "import os, sys, urllib.request; port = os.environ.get('PORT', '8000'); sys.exit(0 if urllib.request.urlopen(f'http://127.0.0.1:{port}/api/health', timeout=4).status == 200 else 1)"
