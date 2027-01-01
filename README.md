@@ -21,6 +21,7 @@
   <img src="https://img.shields.io/badge/Frontend-HTML%20%2B%20CSS%20%2B%20JS-F7DF1E?style=flat-square&logo=javascript&logoColor=black" alt="HTML, CSS e JavaScript puros">
   <img src="https://img.shields.io/badge/Docker-pronto-2496ED?style=flat-square&logo=docker&logoColor=white" alt="Docker">
   <img src="https://img.shields.io/badge/Testes-63%20passando-0A9EDC?style=flat-square&logo=pytest&logoColor=white" alt="63 testes passando">
+  <img src="https://img.shields.io/badge/C%C3%B3digo%20de%20Conduta-Contributor%20Covenant%202.1-ff2020?style=flat-square" alt="Código de Conduta: Contributor Covenant 2.1">
 </p>
 
 **[▶ Abrir o demo ao vivo](https://jarvis-ai-q8vm.onrender.com)** · [Funcionalidades](#1-funcionalidades) · [Executar localmente](#4-instalação-e-execução-local) · [API](#13-resumo-da-api-somente-para-manutenção) · [Contribuir](CONTRIBUTING.md) · [English overview](#english-overview)
@@ -86,7 +87,7 @@ python -m pytest -q
 - Quem estuda **aplicações full-stack de IA**: backend assíncrono, fallback entre provedores, segurança de uploads e deploy em contêiner.
 - Quem quer **usar como base** para um produto ou projeto pessoal: a arquitetura é modular, o código é legível e a licença é MIT.
 
-**Contribuições são muito bem-vindas!** Veja [CONTRIBUTING.md](CONTRIBUTING.md), as ideias de primeiras contribuições e abra uma issue com sua proposta.
+**Contribuições são muito bem-vindas!** Veja [CONTRIBUTING.md](CONTRIBUTING.md), as ideias de primeiras contribuições e o [Código de Conduta](CODE_OF_CONDUCT.md); depois abra uma issue com sua proposta.
 
 ---
 
@@ -167,6 +168,7 @@ jarvis-ai/
 ├── LICENSE                  # Licença MIT
 ├── CONTRIBUTING.md          # Como contribuir e rodar os testes
 ├── SECURITY.md              # Política de segurança
+├── CODE_OF_CONDUCT.md       # Código de conduta (Contributor Covenant 2.1)
 ├── CHANGELOG.md             # Histórico de versões
 ├── .gitignore / .dockerignore
 ├── Dockerfile               # Imagem pronta para deploy
@@ -685,7 +687,7 @@ python run.py
 
 **Tests:** `python -m pytest -q` (offline; 2 optional live tests are skipped by default).
 
-**Docs and contributing:** the full documentation below is in Portuguese. See [CONTRIBUTING.md](CONTRIBUTING.md) for development setup and [SECURITY.md](SECURITY.md) for reporting vulnerabilities. Licensed under the [MIT License](LICENSE).
+**Docs and contributing:** the full documentation below is in Portuguese. See [CONTRIBUTING.md](CONTRIBUTING.md) for development setup, [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) for community expectations and [SECURITY.md](SECURITY.md) for reporting vulnerabilities. Licensed under the [MIT License](LICENSE).
 
 ---
 

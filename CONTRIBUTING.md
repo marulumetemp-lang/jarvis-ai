@@ -2,7 +2,7 @@
 
 Obrigado pelo interesse em ajudar! Este projeto é um assistente de IA completo, com backend em Python/FastAPI, frontend em HTML/CSS/JS puro e foco em funcionar de verdade — sem respostas simuladas, sem segredos no repositório e sem quebrar o deploy gratuito do Render.
 
-Contribuições em português ou inglês são bem-vindas.
+Contribuições em português ou inglês são bem-vindas. Ao participar (issues, pull requests, comentários ou qualquer outro canal do projeto), você concorda em seguir o [Código de Conduta](CODE_OF_CONDUCT.md).
 
 ## Formas de contribuir
 
