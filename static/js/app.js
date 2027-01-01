@@ -2200,7 +2200,10 @@
   // Conexão opcional da conta CLōD do usuário: a chave fica só no localStorage deste
   // navegador, escopada pela conta Google (ou "local"), e nunca é exibida de novo.
   const CLOD_KEY_PREFIX = 'jarvis.clodKey.v1:';
-  const CLOD_EXHAUSTED_PREFIX = 'jarvis.clodExhausted.v1:';
+  // v2: a marca v1 era gravada pela versão antiga em qualquer erro de cota (inclusive sandbox/sem
+  // saldo), não só quando o CLōD esgotava a cota grátis do dia; por isso ela é ignorada e removida.
+  const CLOD_EXHAUSTED_PREFIX = 'jarvis.clodExhausted.v2:';
+  const CLOD_EXHAUSTED_LEGACY_PREFIX = 'jarvis.clodExhausted.v1:';
   const CLOD_KEY_MIN_CHARS = 16;
   const CLOD_KEY_MAX_CHARS = 1024;
 
@@ -2401,6 +2404,7 @@
   function loadClodConnection() {
     state.clodKeyOwnerKey = clodKeyStorageKey();
     state.clodExhaustedOwnerKey = clodExhaustedStorageKey();
+    try { window.localStorage.removeItem(CLOD_EXHAUSTED_LEGACY_PREFIX + clodOwnerSuffix()); } catch (_) { /* ignorar */ }
     let key = '';
     let exhausted = '';
     try {

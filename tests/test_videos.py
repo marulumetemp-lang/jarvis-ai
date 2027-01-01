@@ -1356,6 +1356,11 @@ def test_frontend_own_key_uses_free_exhausted_and_not_local_own_remaining():
     assert "err.code === 'quota'" not in js
     # O contador local agregado de /api/status não bloqueia a geração com chave própria.
     assert ".own_remaining" not in js
+    # A marca de esgotado usa v2 e a marca v1 (gravada pela versão antiga em qualquer erro de cota)
+    # é removida ao carregar a conexão, para não manter um bloqueio falso após a atualização.
+    assert "jarvis.clodExhausted.v2:" in js
+    assert "jarvis.clodExhausted.v1:" in js
+    assert "removeItem(CLOD_EXHAUSTED_LEGACY_PREFIX" in js
 
 
 def test_interrupted_video_refunds_reserved_quota_after_restart(tmp_path, clod_stub):
