@@ -7,7 +7,7 @@
 # Configuração padrão: plano FREE (sem custo e com endereço permanente
 # https://<nome>.onrender.com), sem disco persistente. O Render "dorme" o
 # serviço após ~15 min sem acessos e acorda no próximo acesso; o sistema de
-# arquivos é efêmero, então conversas/imagens podem se perder em reinícios ou
+# arquivos é efêmero, então conversas/imagens/vídeos podem se perder em reinícios ou
 # deploys (as sessões continuam válidas porque JARVIS_SECRET_KEY é fixa).
 #
 # Para dados persistentes (plano pago): troque "plan" para "starter" e
@@ -62,3 +62,15 @@ services:
         value: "true"
       - key: POLLINATIONS_IMAGE_MODEL
         value: flux
+      # Vídeos curtos (CLōD · LTX 2.5): 3 vídeos grátis de 5 s com áudio por dia na conta CLōD.
+      # Preencha CLOD_API_KEY no painel do Render (sync: false nunca vai para o Git).
+      - key: CLOD_API_KEY
+        sync: false
+      - key: CLOD_VIDEO_MODEL
+        value: clod/ltx-2p5
+      - key: CLOD_VIDEO_SECONDS
+        value: "5"
+      - key: DAILY_VIDEO_REQUESTS_PER_USER
+        value: "3"
+      - key: DAILY_VIDEO_REQUESTS_GLOBAL
+        value: "3"

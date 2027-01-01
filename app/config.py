@@ -123,9 +123,17 @@ class Settings:
     pollinations_base_url: str = "https://image.pollinations.ai"
     provider_order: tuple[str, ...] = PROVIDER_ORDER_DEFAULT
 
+    # Vídeos (CLōD · LTX 2.5): até 3 vídeos grátis de 5 s por dia na conta CLōD
+    clod_api_key: str = ""
+    clod_base_url: str = "https://api.clod.io/v1"
+    clod_video_model: str = "clod/ltx-2p5"
+    clod_video_seconds: int = 5
+
     # Tempos e resiliência
     chat_timeout_seconds: float = 45.0
     image_timeout_seconds: float = 120.0
+    video_timeout_seconds: float = 300.0
+    video_poll_interval_seconds: float = 4.0
     model_list_timeout_seconds: float = 10.0
     queue_timeout_seconds: float = 10.0
     retry_delay_seconds: float = 0.6
@@ -140,17 +148,21 @@ class Settings:
     # Limites do aplicativo (contados no servidor)
     rate_limit_per_minute: int = 12
     image_rate_limit_per_minute: int = 6
+    video_rate_limit_per_minute: int = 2
     login_rate_limit_per_10min: int = 10
     daily_requests_per_user: int = 120
     daily_requests_global: int = 600
     daily_image_requests_per_user: int = 15
     daily_image_requests_global: int = 60
+    daily_video_requests_per_user: int = 3
+    daily_video_requests_global: int = 3
     daily_support_per_hour: int = 3
     max_concurrency: int = 2
     max_inflight_per_client: int = 2
     max_output_tokens: int = 2048
     max_input_chars: int = 6000
     max_image_prompt_chars: int = 800
+    max_video_prompt_chars: int = 1000
     history_max_messages: int = 12
     history_max_chars: int = 12000
     max_conversations_per_user: int = 100
@@ -189,6 +201,10 @@ class Settings:
         return self.data_dir / "uploads"
 
     @property
+    def videos_dir(self) -> Path:
+        return self.data_dir / "videos"
+
+    @property
     def max_upload_body_bytes(self) -> int:
         # base64 ocupa ~4/3 do tamanho binário; margem para o JSON e nomes de arquivo
         return int(self.max_upload_bytes * 4 / 3) + 64 * 1024
@@ -201,6 +217,10 @@ class Settings:
     def google_configured(self) -> bool:
         return bool(self.google_client_id and self.google_client_secret)
 
+    @property
+    def video_configured(self) -> bool:
+        return bool(self.clod_api_key and self.clod_base_url and self.clod_video_model)
+
     def effective_system_prompt(self) -> str:
         if self.system_prompt:
             return self.system_prompt
@@ -210,6 +230,7 @@ class Settings:
         self.data_dir.mkdir(parents=True, exist_ok=True)
         self.generated_dir.mkdir(parents=True, exist_ok=True)
         self.uploads_dir.mkdir(parents=True, exist_ok=True)
+        self.videos_dir.mkdir(parents=True, exist_ok=True)
 
     # ---------- construção ----------
     @classmethod
@@ -254,8 +275,14 @@ class Settings:
             pollinations_image_model=_env("POLLINATIONS_IMAGE_MODEL", "flux") or "flux",
             pollinations_base_url=_env("POLLINATIONS_BASE_URL", "https://image.pollinations.ai") or "https://image.pollinations.ai",
             provider_order=order,
+            clod_api_key=_env("CLOD_API_KEY"),
+            clod_base_url=(_env("CLOD_BASE_URL", "https://api.clod.io/v1") or "https://api.clod.io/v1").rstrip("/"),
+            clod_video_model=_env("CLOD_VIDEO_MODEL", "clod/ltx-2p5") or "clod/ltx-2p5",
+            clod_video_seconds=_env_int("CLOD_VIDEO_SECONDS", 5, 1, 10),
             chat_timeout_seconds=_env_float("CHAT_TIMEOUT_SECONDS", 45.0, 5.0, 300.0),
             image_timeout_seconds=_env_float("IMAGE_TIMEOUT_SECONDS", 120.0, 10.0, 600.0),
+            video_timeout_seconds=_env_float("VIDEO_TIMEOUT_SECONDS", 300.0, 30.0, 900.0),
+            video_poll_interval_seconds=_env_float("VIDEO_POLL_INTERVAL_SECONDS", 4.0, 0.5, 30.0),
             model_list_timeout_seconds=_env_float("MODEL_LIST_TIMEOUT_SECONDS", 10.0, 2.0, 60.0),
             retry_delay_seconds=_env_float("RETRY_DELAY_SECONDS", 0.6, 0.0, 10.0),
             max_retries_per_candidate=_env_int("MAX_RETRIES_PER_CANDIDATE", 1, 0, 3),
@@ -263,17 +290,21 @@ class Settings:
             cooldown_max_seconds=_env_float("COOLDOWN_MAX_SECONDS", 3600.0, 60.0, 86400.0),
             rate_limit_per_minute=_env_int("RATE_LIMIT_PER_MINUTE", 12, 1, 120),
             image_rate_limit_per_minute=_env_int("IMAGE_RATE_LIMIT_PER_MINUTE", 6, 1, 60),
+            video_rate_limit_per_minute=_env_int("VIDEO_RATE_LIMIT_PER_MINUTE", 2, 1, 60),
             login_rate_limit_per_10min=_env_int("LOGIN_RATE_LIMIT_PER_10MIN", 10, 1, 100),
             daily_requests_per_user=_env_int("DAILY_REQUESTS_PER_USER", 120, 1, 100000),
             daily_requests_global=_env_int("DAILY_REQUESTS_GLOBAL", 600, 1, 1000000),
             daily_image_requests_per_user=_env_int("DAILY_IMAGE_REQUESTS_PER_USER", 15, 1, 10000),
             daily_image_requests_global=_env_int("DAILY_IMAGE_REQUESTS_GLOBAL", 60, 1, 100000),
+            daily_video_requests_per_user=_env_int("DAILY_VIDEO_REQUESTS_PER_USER", 3, 1, 1000),
+            daily_video_requests_global=_env_int("DAILY_VIDEO_REQUESTS_GLOBAL", 3, 1, 1000),
             daily_support_per_hour=_env_int("DAILY_SUPPORT_PER_HOUR", 3, 1, 100),
             max_concurrency=_env_int("MAX_CONCURRENCY", 2, 1, 20),
             max_inflight_per_client=_env_int("MAX_INFLIGHT_PER_CLIENT", 2, 1, 10),
             max_output_tokens=_env_int("MAX_OUTPUT_TOKENS", 2048, 64, 32000),
             max_input_chars=_env_int("MAX_INPUT_CHARS", 6000, 100, 30000),
             max_image_prompt_chars=_env_int("MAX_IMAGE_PROMPT_CHARS", 800, 10, 4000),
+            max_video_prompt_chars=_env_int("MAX_VIDEO_PROMPT_CHARS", 1000, 10, 4000),
             history_max_messages=_env_int("HISTORY_MAX_MESSAGES", 12, 2, 60),
             history_max_chars=_env_int("HISTORY_MAX_CHARS", 12000, 500, 200000),
             max_conversations_per_user=_env_int("MAX_CONVERSATIONS_PER_USER", 100, 1, 1000),

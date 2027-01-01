@@ -4,13 +4,13 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <meta name="theme-color" content="#050506">
-  <meta name="description" content="JARVIS AI — assistente pessoal de inteligência artificial criado por Daniel. Chat, voz e geração de imagens.">
+  <meta name="description" content="JARVIS AI — assistente pessoal de inteligência artificial criado por Daniel. Chat, voz, geração de imagens e vídeos curtos.">
   <meta name="color-scheme" content="dark">
   <title>JARVIS AI — Criado por Daniel</title>
   <link rel="icon" type="image/svg+xml" href="/static/img/favicon.svg">
   <link rel="stylesheet" href="/static/fonts/fonts.css">
-  <link rel="stylesheet" href="/static/css/style.css?v=20270101-2">
-  <script src="/static/js/app.js?v=20270101-2" defer></script>
+  <link rel="stylesheet" href="/static/css/style.css?v=20270101-3">
+  <script src="/static/js/app.js?v=20270101-3" defer></script>
 </head>
 <body>
 
@@ -19,6 +19,8 @@
     <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
     <symbol id="i-chat" viewBox="0 0 24 24"><path d="M21 11.5a8.4 8.4 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.4 8.4 0 0 1-3.8-.9L3 21l1.9-5.7a8.4 8.4 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.4 8.4 0 0 1 3.8-.9h.5a8.5 8.5 0 0 1 8 8v.5z"/></symbol>
     <symbol id="i-image" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8.5" cy="8.5" r="1.6"/><path d="M21 15l-4.3-4.3a1.5 1.5 0 0 0-2.1 0L6 19.5"/></symbol>
+    <symbol id="i-video" viewBox="0 0 24 24"><rect x="2.5" y="6" width="13" height="12" rx="3"/><path d="M15.5 10.5l6-3.5v10l-6-3.5"/></symbol>
+    <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5.5v13l11-6.5-11-6.5z"/></symbol>
     <symbol id="i-life" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4"/><path d="M4.9 4.9l4.2 4.2M14.9 14.9l4.2 4.2M14.9 9.1l4.2-4.2M4.9 19.1l4.2-4.2"/></symbol>
     <symbol id="i-settings" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></symbol>
     <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></symbol>
@@ -95,8 +97,11 @@
         <button class="nav-item" type="button" data-view="images">
           <svg class="icon"><use href="#i-image"/></svg><span>Imagens</span><em>02</em>
         </button>
+        <button class="nav-item" type="button" data-view="videos">
+          <svg class="icon"><use href="#i-video"/></svg><span>Vídeos</span><em>03</em>
+        </button>
         <button class="nav-item" type="button" data-view="support">
-          <svg class="icon"><use href="#i-life"/></svg><span>Suporte</span><em>03</em>
+          <svg class="icon"><use href="#i-life"/></svg><span>Suporte</span><em>04</em>
         </button>
       </nav>
 
@@ -152,10 +157,10 @@
       <section class="view view-chat" id="view-chat" aria-label="Chat">
         <div class="chat-scroll" id="chatScroll">
           <div class="welcome" id="welcome">
-            <span class="eyebrow eyebrow-light"><span class="pulse-dot"></span>Assistente pessoal · IA · Voz · Imagens</span>
+            <span class="eyebrow eyebrow-light"><span class="pulse-dot"></span>Assistente pessoal · IA · Voz · Imagens · Vídeos</span>
             <h2 class="welcome-title">JARVIS <span class="text-outline">AI</span><i>.</i></h2>
             <p class="welcome-sub">Criado por <strong>Daniel</strong></p>
-            <p class="welcome-text">Pergunte, aprenda, programe e crie. Converse por texto ou voz, anexe uma imagem para o JARVIS analisar de verdade e use os recursos com segurança — o acesso é gratuito para todo mundo.</p>
+            <p class="welcome-text">Pergunte, aprenda, programe e crie. Converse por texto ou voz, anexe uma imagem para o JARVIS analisar de verdade, gere imagens e vídeos curtos de 5 segundos e use os recursos com segurança — o acesso é gratuito para todo mundo.</p>
             <div class="chips" id="suggestionChips">
               <button class="chip" type="button" data-prompt="Explique a computação quântica como se eu tivesse 12 anos.">Explique computação quântica</button>
               <button class="chip" type="button" data-prompt="Me ajude a depurar um código Python que está dando erro. Vou colar o código e a mensagem de erro.">Depurar código Python</button>
@@ -175,8 +180,8 @@
               </article>
               <article class="feature-card">
                 <span class="feature-icon"><svg class="icon"><use href="#i-eye"/></svg></span>
-                <h3>Análise de imagens</h3>
-                <p>Anexe uma foto, print ou gráfico e peça uma análise real. Você também pode gerar imagens no estúdio visual.</p>
+                <h3>Imagens e vídeos</h3>
+                <p>Anexe uma foto, print ou gráfico para uma análise real, gere imagens no estúdio visual e vídeos curtos de 5 segundos com áudio.</p>
               </article>
             </div>
           </div>
@@ -308,6 +313,79 @@
         </div>
       </section>
 
+      <!-- ============ VIEW: VÍDEOS ============ -->
+      <section class="view view-videos" id="view-videos" aria-label="Geração de vídeos" hidden>
+        <div class="view-scroll">
+          <div class="page-head">
+            <span class="eyebrow">Estúdio de vídeo</span>
+            <h2>Gere vídeos curtos de <i>5 segundos</i>.</h2>
+            <p>Descreva a cena e o JARVIS cria um clipe de 5 segundos com áudio usando o modelo gratuito LTX 2.5 (CLōD). São até 3 vídeos grátis por dia em todo o servidor, renovados à meia-noite (UTC).</p>
+          </div>
+
+          <div class="image-layout">
+            <form class="panel image-form" id="videoForm" autocomplete="off">
+              <label class="field-label" for="videoPrompt">Descrição do vídeo</label>
+              <textarea id="videoPrompt" rows="4" maxlength="1000" placeholder="Ex.: Um barco de papel vermelho flutuando em um lago calmo ao nascer do sol, câmera lenta, cinematográfico"></textarea>
+              <div class="field-meta">
+                <span id="videoCharCount">0 / 1000</span>
+                <span id="videoQuotaNote">Verificando cota de vídeos…</span>
+              </div>
+              <div class="image-alert" id="videoAlert" role="alert" hidden></div>
+              <div class="image-actions">
+                <button type="submit" class="btn btn-primary btn-lg" id="videoGenerateBtn">
+                  <svg class="icon"><use href="#i-sparkle"/></svg><span id="videoGenerateLabel">Gerar vídeo (5 s)</span>
+                </button>
+                <button type="button" class="btn btn-glass" id="videoClearBtn">Limpar</button>
+              </div>
+
+              <div class="image-processing" id="videoProcessing" hidden>
+                <div class="shimmer-card video-shimmer" aria-hidden="true"><div class="shimmer"></div></div>
+                <div class="processing-text">
+                  <span class="spinner" aria-hidden="true"></span>
+                  <div><strong id="videoProcessingTitle">Gerando vídeo…</strong><span id="videoProcessingElapsed">Aguarde, isso pode levar até 2 minutos.</span></div>
+                </div>
+              </div>
+
+              <div class="image-result" id="videoResult" hidden>
+                <figure class="result-frame video-frame">
+                  <video id="videoPlayer" class="video-player" controls playsinline preload="metadata"></video>
+                </figure>
+                <div class="result-info">
+                  <p class="result-prompt" id="videoResultPrompt"></p>
+                  <div class="result-meta" id="videoResultMeta"></div>
+                  <div class="result-actions">
+                    <a class="btn btn-primary" id="videoDownloadBtn" href="#" download>
+                      <svg class="icon"><use href="#i-download"/></svg><span>Baixar vídeo</span>
+                    </a>
+                    <button type="button" class="btn btn-glass" id="videoReuseBtn">
+                      <svg class="icon"><use href="#i-refresh"/></svg><span>Reutilizar descrição</span>
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </form>
+
+            <aside class="panel image-side">
+              <span class="eyebrow">Como funciona</span>
+              <ul class="info-list">
+                <li><b>01</b><span>A descrição é enviada ao serviço de vídeo CLōD, que gera um clipe de 5 segundos com áudio no modelo gratuito LTX 2.5.</span></li>
+                <li><b>02</b><span>São até 3 vídeos grátis por dia em todo o servidor. A cota é reservada antes do envio e renovada à meia-noite (UTC). Se a geração falhar, a vaga é devolvida.</span></li>
+                <li><b>03</b><span>A geração é assíncrona: você pode acompanhar o andamento nesta tela. O vídeo só aparece depois de ficar pronto e validado, e o arquivo MP4 fica salvo no servidor do JARVIS AI.</span></li>
+              </ul>
+              <div class="engine-box" id="videoEngine"></div>
+            </aside>
+          </div>
+
+          <div class="gallery-block">
+            <div class="block-head">
+              <h3>Seus vídeos</h3>
+              <span class="hint" id="videoGalleryHint"></span>
+            </div>
+            <div class="gallery video-gallery" id="videoGallery"></div>
+          </div>
+        </div>
+      </section>
+
       <!-- ============ VIEW: SUPORTE ============ -->
       <section class="view view-support" id="view-support" aria-label="Suporte" hidden>
         <div class="view-scroll">
@@ -321,7 +399,11 @@
             <div class="faq" id="faqList">
               <details class="faq-item" open>
                 <summary>O que é o JARVIS AI? <svg class="icon"><use href="#i-chevron"/></svg></summary>
-                <p>É um assistente de inteligência artificial criado por Daniel, gratuito para todas as pessoas. Ele responde perguntas, explica assuntos, ajuda com programação, cria textos, lê respostas em voz alta, analisa imagens enviadas por você (fotos, prints, gráficos) e gera imagens a partir de descrições. Para usar, basta entrar com uma conta do Google — sua conta é criada automaticamente no primeiro acesso.</p>
+                <p>É um assistente de inteligência artificial criado por Daniel, gratuito para todas as pessoas. Ele responde perguntas, explica assuntos, ajuda com programação, cria textos, lê respostas em voz alta, analisa imagens enviadas por você (fotos, prints, gráficos), gera imagens a partir de descrições e vídeos curtos de 5 segundos com áudio. Para usar, basta entrar com uma conta do Google — sua conta é criada automaticamente no primeiro acesso.</p>
+              </details>
+              <details class="faq-item">
+                <summary>Como funcionam os vídeos de 5 segundos? <svg class="icon"><use href="#i-chevron"/></svg></summary>
+                <p>Na seção <em>Vídeos</em>, descreva a cena e o JARVIS gera um clipe de 5 segundos com áudio usando o modelo gratuito LTX 2.5 do serviço CLōD. São até 3 vídeos grátis por dia em todo o servidor — a cota é compartilhada entre os usuários e renovada à meia-noite (UTC). A geração leva cerca de um minuto e você pode acompanhar o andamento na própria tela. Se a geração falhar, a vaga do dia é devolvida; o arquivo MP4 fica salvo no servidor, vinculado à sua conta, e só você pode assistir, baixar ou excluir.</p>
               </details>
               <details class="faq-item">
                 <summary>Como faço o JARVIS analisar uma imagem? <svg class="icon"><use href="#i-chevron"/></svg></summary>
@@ -341,11 +423,11 @@
               </details>
               <details class="faq-item">
                 <summary>Onde ficam salvos meus dados? <svg class="icon"><use href="#i-chevron"/></svg></summary>
-                <p>As conversas, as imagens geradas, as imagens enviadas para análise e o histórico ficam em um banco SQLite no servidor do JARVIS AI, vinculados à sua conta (quando você entra com o Google) ou a um cookie assinado deste navegador. Se você usa o login com o Google, guardamos apenas o identificador da conta, nome, e-mail e foto de perfil para autenticá-lo — não acessamos e-mails, arquivos ou outros dados da sua conta Google. As imagens enviadas são privadas da sua conta, usadas apenas para responder e removidas automaticamente após 3 dias (e também em reinícios do servidor). O conteúdo necessário para responder é enviado ao provedor de IA configurado. As chaves de API ficam somente no servidor, em variáveis de ambiente, e nunca são enviadas ao navegador. Veja a <a href="/privacidade">Política de privacidade</a>.</p>
+                <p>As conversas, as imagens geradas, os vídeos gerados, as imagens enviadas para análise e o histórico ficam em um banco SQLite e em arquivos no servidor do JARVIS AI, vinculados à sua conta (quando você entra com o Google) ou a um cookie assinado deste navegador. Se você usa o login com o Google, guardamos apenas o identificador da conta, nome, e-mail e foto de perfil para autenticá-lo — não acessamos e-mails, arquivos ou outros dados da sua conta Google. As imagens enviadas são privadas da sua conta, usadas apenas para responder e removidas automaticamente após 3 dias (e também em reinícios do servidor). O conteúdo necessário para responder é enviado ao provedor de IA configurado. As chaves de API ficam somente no servidor, em variáveis de ambiente, e nunca são enviadas ao navegador. Veja a <a href="/privacidade">Política de privacidade</a>.</p>
               </details>
               <details class="faq-item">
                 <summary>Existe um limite de uso? <svg class="icon"><use href="#i-chevron"/></svg></summary>
-                <p>Sim. Além dos limites de cada provedor, o servidor aplica limites próprios por usuário e globais (mensagens por minuto, mensagens por dia, imagens por dia e concorrência). Eles aparecem no painel de configurações junto com o uso medido do dia. Os limites são renovados à meia-noite UTC.</p>
+                <p>Sim. Além dos limites de cada provedor, o servidor aplica limites próprios por usuário e globais (mensagens por minuto, mensagens por dia, imagens por dia, vídeos por dia e concorrência). Os vídeos têm um limite gratuito de até 3 por dia em todo o servidor. Os limites aparecem no painel de configurações junto com o uso medido do dia e são renovados à meia-noite UTC.</p>
               </details>
               <details class="faq-item">
                 <summary>Como entro em contato com o suporte? <svg class="icon"><use href="#i-chevron"/></svg></summary>

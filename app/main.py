@@ -19,7 +19,7 @@ from .config import STATIC_DIR, Settings, utc_day_start
 from .db import Database
 from .providers import build_providers
 from .providers.router import ModelRouter
-from .schemas import ChatRequest, ConversationPatch, ImageRequest, LoginRequest, SupportRequest, UploadRequest
+from .schemas import ChatRequest, ConversationPatch, ImageRequest, LoginRequest, SupportRequest, UploadRequest, VideoRequest
 from .security import (
     CLIENT_COOKIE,
     SESSION_COOKIE,
@@ -58,6 +58,7 @@ from .services.google_oauth import (
 )
 from .services.images import handle_image, image_to_public, resolve_image_path
 from .services.uploads import resolve_upload_path, save_upload
+from .services.videos import VideoService, resolve_video_path, video_to_public
 
 logger = logging.getLogger("jarvis")
 
@@ -101,15 +102,18 @@ def create_app(settings: Settings | None = None, providers: list | None = None) 
     router = ModelRouter(provider_list, settings, db)
     limiter = SlidingWindowLimiter()
     inflight = InFlightGuard()
+    video_service = VideoService(settings, db, limiter, inflight)
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
         db.init()
+        video_service.mark_interrupted()
         for warning in settings.warnings:
             logger.warning(warning)
         configured = [p.name for p in provider_list if p.configured]
         logger.info("JARVIS AI iniciado. Provedores configurados: %s", ", ".join(configured) or "nenhum")
         yield
+        await video_service.shutdown()
         for provider in provider_list:
             try:
                 provider.close()
@@ -124,6 +128,7 @@ def create_app(settings: Settings | None = None, providers: list | None = None) 
     app.state.router = router
     app.state.limiter = limiter
     app.state.inflight = inflight
+    app.state.video_service = video_service
 
     # ------------------------------------------------------------------ middleware
     @app.middleware("http")
@@ -375,6 +380,7 @@ def create_app(settings: Settings | None = None, providers: list | None = None) 
         day_start = utc_day_start(now)
         chat_summary, image_summary = db.usage_summary(day_start)
         state = access_state(request)
+        video_usage = video_service.usage(client_id, now)
         return {
             "app": {"name": "JARVIS AI", "owner": settings.owner_name, "version": "1.0.0", "server_time": iso(now)},
             "access": {
@@ -385,17 +391,39 @@ def create_app(settings: Settings | None = None, providers: list | None = None) 
                 "account": state.get("account"),
             },
             "providers": router.providers_status(),
-            "services": {"chat": router.task_status("chat"), "image": router.task_status("image")},
+            "services": {
+                "chat": router.task_status("chat"),
+                "image": router.task_status("image"),
+                "video": video_service.status(),
+            },
+            "video": {
+                "enabled": settings.video_configured,
+                "provider": "clod",
+                "provider_name": "CLōD",
+                "model": settings.clod_video_model if settings.video_configured else None,
+                "seconds": settings.clod_video_seconds,
+                "daily_per_user": video_usage["daily_per_user"],
+                "daily_global": video_usage["daily_global"],
+                "user_today": video_usage["user_today"],
+                "global_today": video_usage["global_today"],
+                "remaining_user": video_usage["remaining_user"],
+                "remaining_global": video_usage["remaining_global"],
+                "resets_at_utc": video_usage["resets_at_utc"],
+            },
             "limits": {
                 "rate_limit_per_minute": settings.rate_limit_per_minute,
                 "image_rate_limit_per_minute": settings.image_rate_limit_per_minute,
+                "video_rate_limit_per_minute": settings.video_rate_limit_per_minute,
                 "daily_requests_per_user": settings.daily_requests_per_user,
                 "daily_requests_global": settings.daily_requests_global,
                 "daily_image_requests_per_user": settings.daily_image_requests_per_user,
                 "daily_image_requests_global": settings.daily_image_requests_global,
+                "daily_video_requests_per_user": settings.daily_video_requests_per_user,
+                "daily_video_requests_global": settings.daily_video_requests_global,
                 "daily_support_per_hour": settings.daily_support_per_hour,
                 "max_input_chars": settings.max_input_chars,
                 "max_image_prompt_chars": settings.max_image_prompt_chars,
+                "max_video_prompt_chars": settings.max_video_prompt_chars,
                 "max_output_tokens": settings.max_output_tokens,
                 "history_max_messages": settings.history_max_messages,
                 "history_max_chars": settings.history_max_chars,
@@ -414,10 +442,12 @@ def create_app(settings: Settings | None = None, providers: list | None = None) 
                     "client": {
                         "chat": db.count_requests(client_id, "chat", day_start),
                         "image": db.count_requests(client_id, "image", day_start),
+                        "video": db.count_requests(client_id, "video", day_start),
                     },
                     "global": {
                         "chat": db.count_requests_global("chat", day_start),
                         "image": db.count_requests_global("image", day_start),
+                        "video": db.count_requests_global("video", day_start),
                     },
                 },
             },
@@ -558,6 +588,44 @@ def create_app(settings: Settings | None = None, providers: list | None = None) 
                 path.unlink()
             except OSError:  # pragma: no cover
                 pass
+        return {"deleted": True}
+
+    # ------------------------------------------------------------------ vídeos
+    @app.post("/api/videos", dependencies=[Depends(require_access)])
+    async def create_video(body: VideoRequest, request: Request):
+        row = video_service.create(prompt=body.prompt, client_id=request.state.client_id)
+        return {"video": video_to_public(row)}
+
+    @app.get("/api/videos", dependencies=[Depends(require_access)])
+    async def list_videos(request: Request):
+        rows = video_service.list(request.state.client_id, limit=24)
+        return {"videos": [video_to_public(r) for r in rows]}
+
+    @app.get("/api/videos/{video_id}", dependencies=[Depends(require_access)])
+    async def get_video(video_id: str, request: Request):
+        row = video_service.get(video_id, request.state.client_id)
+        return {"video": video_to_public(row)}
+
+    @app.get("/api/videos/{video_id}/file", dependencies=[Depends(require_access)])
+    async def get_video_file(video_id: str, request: Request, download: int = 0):
+        row = video_service.get(video_id, request.state.client_id)
+        if row.get("status") != "ok":
+            raise AppError(404, "video_not_found", "Vídeo não encontrado.")
+        path = resolve_video_path(settings, row)
+        if path is None:
+            raise AppError(404, "video_not_found", "Vídeo não encontrado.")
+        disposition = "attachment" if download else "inline"
+        return FileResponse(
+            path, media_type=row.get("mime") or "video/mp4",
+            headers={
+                "Cache-Control": "private, max-age=3600",
+                "Content-Disposition": f'{disposition}; filename="{path.name}"',
+            },
+        )
+
+    @app.delete("/api/videos/{video_id}", dependencies=[Depends(require_access)])
+    async def delete_video(video_id: str, request: Request):
+        video_service.delete(video_id, request.state.client_id)
         return {"deleted": True}
 
     # ------------------------------------------------------------------ suporte

@@ -59,6 +59,18 @@ class ImageRequest(BaseModel):
         return cleaned
 
 
+class VideoRequest(BaseModel):
+    prompt: str = Field(min_length=1, max_length=4000)
+
+    @field_validator("prompt")
+    @classmethod
+    def _clean_prompt(cls, value: str) -> str:
+        cleaned = normalize_text(value)
+        if not cleaned:
+            raise ValueError("A descrição do vídeo não pode ficar vazia.")
+        return cleaned
+
+
 class ConversationPatch(BaseModel):
     title: str = Field(min_length=1, max_length=80)
 

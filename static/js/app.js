@@ -17,12 +17,14 @@
   const VIEW_META = {
     chat: { eyebrow: 'Central de comando', title: 'Chat' },
     images: { eyebrow: 'Estúdio visual', title: 'Imagens' },
+    videos: { eyebrow: 'Estúdio de vídeo', title: 'Vídeos' },
     support: { eyebrow: 'Ajuda e contato', title: 'Suporte' },
   };
   const FALLBACK_LIMITS = {
-    max_input_chars: 6000, max_image_prompt_chars: 800, rate_limit_per_minute: 12,
+    max_input_chars: 6000, max_image_prompt_chars: 800, max_video_prompt_chars: 1000, rate_limit_per_minute: 12,
     daily_requests_per_user: 120, daily_requests_global: 600, daily_image_requests_per_user: 15,
-    daily_image_requests_global: 60, image_rate_limit_per_minute: 6, daily_support_per_hour: 3,
+    daily_image_requests_global: 60, image_rate_limit_per_minute: 6, daily_video_requests_per_user: 3,
+    daily_video_requests_global: 3, video_rate_limit_per_minute: 2, daily_support_per_hour: 3,
     max_upload_bytes: 5 * 1024 * 1024,
   };
   const ACCEPTED_IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/webp'];
@@ -66,6 +68,16 @@
     generatingImage: false,
     images: [],
     lastImage: null,
+    generatingVideo: false,
+    videos: [],
+    lastVideo: null,
+    activeVideoId: null,
+    videoPollToken: 0,
+    videoPollTimer: null,
+    videoPollFailures: 0,
+    videoPollStartedAt: 0,
+    videoProcessingTimer: null,
+    videoProcessingStart: 0,
     view: 'chat',
     typingTimer: null,
     typingSlowTimer: null,
@@ -158,7 +170,7 @@
   }
 
   function providerLabel(name) {
-    const map = { gemini: 'Google Gemini', openai: 'OpenAI', groq: 'Groq', openrouter: 'OpenRouter', deepseek: 'DeepSeek', custom: 'Provedor personalizado', pollinations: 'Pollinations (gratuito)' };
+    const map = { gemini: 'Google Gemini', openai: 'OpenAI', groq: 'Groq', openrouter: 'OpenRouter', deepseek: 'DeepSeek', custom: 'Provedor personalizado', pollinations: 'Pollinations (gratuito)', clod: 'CLōD' };
     if (!name) return '';
     if (map[name]) return map[name];
     const p = state.status && state.status.providers ? state.status.providers.find((x) => x.name === name) : null;
@@ -355,6 +367,9 @@
     state.auth.account = null;
     stopSpeaking();
     stopListening(true);
+    stopVideoPolling();
+    stopVideoProcessingUI();
+    state.generatingVideo = false;
     showGate({
       message: state.auth.google_login_required
         ? 'Sua sessão expirou. Entre novamente com o Google para continuar.'
@@ -543,7 +558,7 @@
     stopListening(true);
     try {
       await Promise.all([loadModels(), loadStatus(), loadConversations()]);
-      await Promise.all([loadImages(), restoreConversation()]);
+      await Promise.all([loadImages(), loadVideos(), restoreConversation()]);
       startStatusPolling();
     } catch (err) {
       if (err && err.status === 401) return;
@@ -557,19 +572,29 @@
     stopSpeaking();
     stopListening(true);
     stopStatusPolling();
+    stopVideoPolling();
+    stopVideoProcessingUI();
+    resetVideoPlayer();
     if (state.typingTimer) window.clearInterval(state.typingTimer);
     state.sending = false;
     state.generatingImage = false;
+    state.generatingVideo = false;
     state.conversations = [];
     state.images = [];
+    state.videos = [];
     state.messages = [];
     state.conversationId = null;
     state.lastImage = null;
+    state.lastVideo = null;
     state.failedText = null;
     clearUpload();
+    clearVideoAlert();
+    const videoResult = $('#videoResult');
+    if (videoResult) videoResult.hidden = true;
     closeSettings();
     renderConversations();
     renderGallery();
+    renderVideoGallery();
     newChat(false);
     if (res) state.auth = authFromPayload(res);
     if (state.auth.authenticated) {
@@ -673,6 +698,7 @@
       engineNote.textContent = imageServiceText(image);
     }
     renderImageEngines();
+    renderVideoEngine();
     renderEmailNote();
   }
 
@@ -905,6 +931,8 @@
     const gChat = (req.global && req.global.chat) || 0;
     const cImg = (req.client && req.client.image) || 0;
     const gImg = (req.global && req.global.image) || 0;
+    const cVid = (req.client && req.client.video) || 0;
+    const gVid = (req.global && req.global.video) || 0;
 
     const chatBlock = make('div', 'usage-block');
     chatBlock.appendChild(make('div', 'eyebrow', 'Mensagens de chat hoje'));
@@ -926,6 +954,12 @@
     addRow(imgBlock, 'Você', formatNumber(cImg) + ' / ' + formatNumber(lim.daily_image_requests_per_user), lim.daily_image_requests_per_user);
     addRow(imgBlock, 'Servidor (global)', formatNumber(gImg) + ' / ' + formatNumber(lim.daily_image_requests_global), lim.daily_image_requests_global);
     box.appendChild(imgBlock);
+
+    const vidBlock = make('div', 'usage-block');
+    vidBlock.appendChild(make('div', 'eyebrow', 'Vídeos gerados hoje'));
+    addRow(vidBlock, 'Você', formatNumber(cVid) + ' / ' + formatNumber(lim.daily_video_requests_per_user), lim.daily_video_requests_per_user);
+    addRow(vidBlock, 'Servidor (global)', formatNumber(gVid) + ' / ' + formatNumber(lim.daily_video_requests_global), lim.daily_video_requests_global);
+    box.appendChild(vidBlock);
 
     const tokenBlock = make('div', 'usage-block');
     tokenBlock.appendChild(make('div', 'eyebrow', 'Tokens medidos hoje (chat)'));
@@ -2114,6 +2148,489 @@
     }
   }
 
+  // ================================================================== VÍDEOS
+  const VIDEO_POLL_MS = 2500;
+  const VIDEO_POLL_MAX_MS = 8 * 60 * 1000;
+  const VIDEO_POLL_MAX_FAILURES = 8;
+
+  function videoModelLabel(model) {
+    if (!model) return '';
+    if (String(model).includes('ltx-2p5')) return 'LTX 2.5';
+    return String(model);
+  }
+
+  function videoFileName(video) {
+    return 'jarvis-' + String(video.id).slice(0, 8) + '.mp4';
+  }
+
+  function videoMetaText(video) {
+    const parts = [];
+    if (video.provider) parts.push(providerLabel(video.provider) + (video.model ? ' · ' + videoModelLabel(video.model) : ''));
+    if (video.width && video.height) parts.push(video.width + '×' + video.height);
+    const secs = Number(video.duration_seconds || video.seconds) || 0;
+    if (secs > 0) parts.push(formatNumber(secs) + ' s');
+    if (video.latency_ms != null) parts.push(formatMs(video.latency_ms));
+    if (video.size_bytes) parts.push(formatBytes(video.size_bytes));
+    if (video.created_at_iso) parts.push(formatDateTime(video.created_at_iso));
+    return parts.join(' • ');
+  }
+
+  function videoAlert(message, type = 'err') {
+    const box = $('#videoAlert');
+    if (!box) return;
+    clearNode(box);
+    box.className = 'image-alert' + (type === 'ok' ? ' is-ok' : type === 'warn' ? ' is-warn' : '');
+    box.appendChild(icon(type === 'ok' ? 'check' : 'alert'));
+    box.appendChild(make('span', '', message));
+    box.hidden = false;
+  }
+
+  function clearVideoAlert() {
+    const box = $('#videoAlert');
+    if (!box) return;
+    box.hidden = true;
+    clearNode(box);
+  }
+
+  function updateVideoCounter() {
+    const input = $('#videoPrompt');
+    const counter = $('#videoCharCount');
+    if (!input || !counter) return;
+    const max = limits().max_video_prompt_chars;
+    counter.textContent = formatNumber(input.value.length) + ' / ' + formatNumber(max);
+    counter.classList.toggle('is-over', input.value.length > max);
+  }
+
+  function updateVideoFormState() {
+    const btn = $('#videoGenerateBtn');
+    const label = $('#videoGenerateLabel');
+    if (!btn) return;
+    const v = state.status && state.status.video ? state.status.video : null;
+    let blocked = false;
+    if (v) {
+      if (v.enabled === false) blocked = true;
+      else if ((Number(v.remaining_global) || 0) <= 0 || (Number(v.remaining_user) || 0) <= 0) blocked = true;
+    }
+    btn.disabled = !!state.generatingVideo || blocked;
+    if (label) label.textContent = state.generatingVideo ? 'Gerando vídeo…' : 'Gerar vídeo (5 s)';
+  }
+
+  function addQuotaRow(parent, label, value, max) {
+    const row = make('div', 'engine-row');
+    row.appendChild(make('span', '', label));
+    row.appendChild(make('span', 'mono', formatNumber(value || 0) + ' / ' + formatNumber(max || 0)));
+    parent.appendChild(row);
+    parent.appendChild(bar(value || 0, max || 0));
+  }
+
+  function renderVideoEngine() {
+    const box = $('#videoEngine');
+    const note = $('#videoQuotaNote');
+    if (!state.status) return;
+    const v = state.status.video || null;
+    const svc = state.status.services && state.status.services.video ? state.status.services.video : null;
+    const enabled = !!(v && v.enabled);
+    const remaining = v ? Math.max(0, Math.min(Number(v.remaining_user) || 0, Number(v.remaining_global) || 0)) : 0;
+    if (note) {
+      if (!enabled) note.textContent = 'Serviço de vídeo não configurado neste servidor.';
+      else if (remaining <= 0) note.textContent = 'Cota grátis de hoje esgotada · renova à meia-noite (UTC).';
+      else note.textContent = 'Grátis hoje: ' + formatNumber(remaining) + ' de ' + formatNumber(v.daily_global) + ' restante(s) no servidor.';
+    }
+    if (box) {
+      clearNode(box);
+      box.appendChild(make('span', 'eyebrow', 'Serviço de vídeo'));
+      const row = make('div', 'engine-row');
+      const label = enabled
+        ? ('CLōD · ' + videoModelLabel(v.model) + ' · ' + formatNumber(v.seconds) + ' s com áudio')
+        : 'CLōD';
+      row.appendChild(make('span', '', label));
+      const stateKey = svc ? svc.state : 'not_configured';
+      const [text, cls] = stateLabel(stateKey);
+      row.appendChild(make('span', 'tag ' + cls, enabled ? text : 'Não configurado'));
+      box.appendChild(row);
+      if (!enabled) {
+        box.appendChild(make('p', 'help', 'A geração de vídeos não está disponível neste servidor. O proprietário precisa configurar a chave do serviço de vídeo no servidor (variável CLOD_API_KEY).'));
+      } else {
+        addQuotaRow(box, 'Seus vídeos hoje', v.user_today, v.daily_per_user);
+        addQuotaRow(box, 'Cota grátis do servidor hoje', v.global_today, v.daily_global);
+        if (v.resets_at_utc) {
+          box.appendChild(make('p', 'help', 'Renova em ' + formatDateTime(v.resets_at_utc) + ' (meia-noite UTC).'));
+        }
+        if (svc && svc.state === 'degraded') {
+          box.appendChild(make('p', 'provider-note', 'A última geração falhou. Ao gerar novamente, uma nova tentativa é feita no serviço.'));
+        }
+      }
+    }
+    updateVideoFormState();
+  }
+
+  function renderVideoResult(video) {
+    state.lastVideo = video;
+    const result = $('#videoResult');
+    const player = $('#videoPlayer');
+    if (!result || !player) return;
+    if (player.getAttribute('data-video-id') !== video.id) {
+      try { player.pause(); } catch (_) { /* ignorar */ }
+      player.setAttribute('data-video-id', video.id);
+      player.src = video.url;
+      try { player.load(); } catch (_) { /* ignorar */ }
+    }
+    player.setAttribute('aria-label', 'Vídeo gerado: ' + (video.prompt || ''));
+    const promptNode = $('#videoResultPrompt');
+    if (promptNode) promptNode.textContent = video.prompt || '';
+    const metaNode = $('#videoResultMeta');
+    if (metaNode) metaNode.textContent = videoMetaText(video);
+    const dl = $('#videoDownloadBtn');
+    if (dl) {
+      dl.href = video.url + '?download=1';
+      dl.setAttribute('download', videoFileName(video));
+    }
+    result.hidden = false;
+  }
+
+  function resetVideoPlayer() {
+    const player = $('#videoPlayer');
+    if (!player) return;
+    try { player.pause(); } catch (_) { /* ignorar */ }
+    player.removeAttribute('src');
+    player.removeAttribute('data-video-id');
+    try { player.load(); } catch (_) { /* ignorar */ }
+  }
+
+  function galleryVideoCard(video) {
+    const card = make('div', 'gallery-card video-card');
+    card.dataset.id = video.id;
+    const preview = document.createElement('video');
+    preview.className = 'video-preview';
+    preview.src = video.url + '#t=0.1';
+    preview.muted = true;
+    preview.defaultMuted = true;
+    preview.playsInline = true;
+    preview.preload = 'metadata';
+    preview.setAttribute('muted', '');
+    preview.setAttribute('playsinline', '');
+    preview.setAttribute('tabindex', '-1');
+    preview.setAttribute('aria-hidden', 'true');
+    card.appendChild(preview);
+    const open = make('button', 'video-open');
+    open.type = 'button';
+    open.dataset.action = 'open-video';
+    open.dataset.id = video.id;
+    open.title = 'Assistir vídeo';
+    open.setAttribute('aria-label', 'Assistir vídeo gerado: ' + (video.prompt || ''));
+    const badge = make('span', 'video-play-badge');
+    badge.appendChild(icon('play', 'icon-solid'));
+    open.appendChild(badge);
+    card.appendChild(open);
+    const overlay = make('div', 'gallery-overlay');
+    overlay.appendChild(make('span', 'gallery-prompt', video.prompt || ''));
+    const actions = make('div', 'gallery-actions');
+    const dl = document.createElement('a');
+    dl.className = 'gallery-btn';
+    dl.href = video.url + '?download=1';
+    dl.setAttribute('download', videoFileName(video));
+    dl.title = 'Baixar vídeo';
+    dl.setAttribute('aria-label', 'Baixar vídeo');
+    dl.appendChild(icon('download'));
+    const del = make('button', 'gallery-btn');
+    del.type = 'button';
+    del.dataset.action = 'delete-video';
+    del.dataset.id = video.id;
+    del.title = 'Excluir vídeo';
+    del.setAttribute('aria-label', 'Excluir vídeo');
+    del.appendChild(icon('trash'));
+    actions.appendChild(dl);
+    actions.appendChild(del);
+    overlay.appendChild(actions);
+    card.appendChild(overlay);
+    return card;
+  }
+
+  function activeVideoCard(video) {
+    const card = make('div', 'gallery-card video-card is-processing');
+    card.dataset.id = video.id;
+    const shimmer = make('div', 'shimmer');
+    shimmer.setAttribute('aria-hidden', 'true');
+    card.appendChild(shimmer);
+    const info = make('div', 'video-progress-info');
+    const label = video.status === 'queued'
+      ? 'Na fila…'
+      : 'Gerando vídeo… ' + Math.max(0, Math.min(99, Number(video.progress) || 0)) + '%';
+    info.appendChild(make('span', 'video-progress-label', label));
+    info.appendChild(make('span', 'video-progress-prompt', video.prompt || ''));
+    card.appendChild(info);
+    return card;
+  }
+
+  function renderVideoGallery() {
+    const box = $('#videoGallery');
+    const hint = $('#videoGalleryHint');
+    if (!box) return;
+    clearNode(box);
+    if (hint) hint.textContent = state.videos.length ? ('Mostrando ' + state.videos.length + ' de até 24 vídeos recentes') : '';
+    if (!state.videos.length) {
+      box.appendChild(make('div', 'gallery-empty', 'Nenhum vídeo gerado ainda. Descreva uma cena acima e clique em “Gerar vídeo (5 s)” — são até 3 vídeos grátis por dia no servidor.'));
+      return;
+    }
+    for (const video of state.videos) {
+      box.appendChild(video.status === 'ok' ? galleryVideoCard(video) : activeVideoCard(video));
+    }
+  }
+
+  function mergeVideo(video) {
+    if (!video || !video.id) return;
+    const idx = state.videos.findIndex((v) => v.id === video.id);
+    if (video.status === 'failed') {
+      if (idx >= 0) state.videos.splice(idx, 1);
+    } else if (idx >= 0) {
+      state.videos[idx] = Object.assign({}, state.videos[idx], video);
+    } else {
+      state.videos.unshift(video);
+    }
+    state.videos = state.videos.slice(0, 24);
+    renderVideoGallery();
+  }
+
+  function updateVideoProcessingProgress(video) {
+    const title = $('#videoProcessingTitle');
+    if (!title) return;
+    const status = video && video.status;
+    if (status === 'queued') { title.textContent = 'Preparando o vídeo…'; return; }
+    const progress = Math.max(0, Math.min(99, Number(video && video.progress) || 0));
+    title.textContent = progress > 0 ? 'Gerando vídeo… ' + progress + '%' : 'Gerando vídeo…';
+  }
+
+  function showVideoProcessing(video) {
+    const processing = $('#videoProcessing');
+    const result = $('#videoResult');
+    if (result) result.hidden = true;
+    if (processing) processing.hidden = false;
+    updateVideoProcessingProgress(video || { status: 'queued', progress: 0 });
+    state.videoProcessingStart = Date.now();
+    const el = $('#videoProcessingElapsed');
+    if (el) el.textContent = 'Aguarde, isso pode levar cerca de 1 minuto.';
+    if (state.videoProcessingTimer) window.clearInterval(state.videoProcessingTimer);
+    state.videoProcessingTimer = window.setInterval(() => {
+      const secs = Math.max(0, Math.round((Date.now() - state.videoProcessingStart) / 1000));
+      const node = $('#videoProcessingElapsed');
+      if (node) node.textContent = 'Aguarde… ' + secs + 's. A geração leva em média 1 minuto.';
+    }, 1000);
+  }
+
+  function stopVideoProcessingUI() {
+    if (state.videoProcessingTimer) { window.clearInterval(state.videoProcessingTimer); state.videoProcessingTimer = null; }
+    const processing = $('#videoProcessing');
+    if (processing) processing.hidden = true;
+  }
+
+  function stopVideoPolling() {
+    state.videoPollToken += 1;
+    if (state.videoPollTimer) { window.clearTimeout(state.videoPollTimer); state.videoPollTimer = null; }
+    state.activeVideoId = null;
+  }
+
+  function scheduleVideoPoll(id, token, delay) {
+    if (token !== state.videoPollToken) return;
+    if (state.videoPollTimer) window.clearTimeout(state.videoPollTimer);
+    state.videoPollTimer = window.setTimeout(() => {
+      state.videoPollTimer = null;
+      pollVideoOnce(id, token);
+    }, Math.max(0, delay));
+  }
+
+  function startVideoPolling(video) {
+    if (!video || !video.id) return;
+    stopVideoPolling();
+    const token = state.videoPollToken + 1;
+    state.videoPollToken = token;
+    state.activeVideoId = video.id;
+    state.generatingVideo = true;
+    state.videoPollFailures = 0;
+    state.videoPollStartedAt = Date.now();
+    state.videoPollTimer = null;
+    showVideoProcessing(video);
+    updateVideoFormState();
+    pollVideoOnce(video.id, token);
+  }
+
+  function finishVideoSuccess(video, token) {
+    if (token !== state.videoPollToken) return;
+    stopVideoPolling();
+    stopVideoProcessingUI();
+    state.generatingVideo = false;
+    clearVideoAlert();
+    renderVideoResult(video);
+    updateVideoFormState();
+    loadStatus().catch(() => {});
+    toast('Vídeo pronto!', 'ok');
+    if (state.view === 'videos') {
+      const result = $('#videoResult');
+      if (result && result.scrollIntoView) {
+        try { result.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); } catch (_) { /* ignorar */ }
+      }
+    }
+  }
+
+  function finishVideoFailure(video, token) {
+    if (token !== state.videoPollToken) return;
+    stopVideoPolling();
+    stopVideoProcessingUI();
+    state.generatingVideo = false;
+    const err = (video && video.error) || {};
+    videoAlert(err.message || 'Não foi possível gerar o vídeo. Tente novamente.', 'err');
+    updateVideoFormState();
+    loadStatus().catch(() => {});
+  }
+
+  function finishVideoError(message, token) {
+    if (token !== state.videoPollToken) return;
+    stopVideoPolling();
+    stopVideoProcessingUI();
+    state.generatingVideo = false;
+    videoAlert(message, 'err');
+    renderVideoGallery();
+    updateVideoFormState();
+    loadStatus().catch(() => {});
+  }
+
+  async function pollVideoOnce(id, token) {
+    if (token !== state.videoPollToken) return;
+    if (Date.now() - state.videoPollStartedAt > VIDEO_POLL_MAX_MS) {
+      finishVideoError('A geração do vídeo demorou mais que o esperado. O vídeo pode aparecer na galeria em instantes — atualize a página para conferir.', token);
+      return;
+    }
+    let video = null;
+    try {
+      const data = await api('/api/videos/' + encodeURIComponent(id), { timeout: 15000 });
+      if (token !== state.videoPollToken) return;
+      state.videoPollFailures = 0;
+      video = data && data.video;
+      if (!video) throw new Error('O servidor não retornou o estado do vídeo.');
+    } catch (err) {
+      if (token !== state.videoPollToken) return;
+      if (err && err.status === 401) return;
+      if (err && err.status === 404) {
+        finishVideoError('O vídeo não foi encontrado no servidor. Ele pode ter sido removido ou o servidor foi reiniciado. Tente gerar novamente.', token);
+        return;
+      }
+      state.videoPollFailures += 1;
+      if (state.videoPollFailures >= VIDEO_POLL_MAX_FAILURES) {
+        finishVideoError('Não foi possível acompanhar a geração agora (' + friendlyError(err) + '). O vídeo pode aparecer na galeria em instantes — atualize a página para conferir.', token);
+        return;
+      }
+      scheduleVideoPoll(id, token, Math.min(10000, VIDEO_POLL_MS * state.videoPollFailures));
+      return;
+    }
+    mergeVideo(video);
+    if (video.status === 'ok') {
+      finishVideoSuccess(video, token);
+      return;
+    }
+    if (video.status === 'failed') {
+      finishVideoFailure(video, token);
+      return;
+    }
+    updateVideoProcessingProgress(video);
+    scheduleVideoPoll(id, token, VIDEO_POLL_MS);
+  }
+
+  async function loadVideos() {
+    const data = await api('/api/videos', { timeout: 20000 });
+    state.videos = Array.isArray(data.videos) ? data.videos : [];
+    renderVideoGallery();
+    const active = state.videos.find((v) => v.status === 'queued' || v.status === 'processing');
+    if (active) {
+      startVideoPolling(active);
+    } else if (state.activeVideoId) {
+      stopVideoPolling();
+      stopVideoProcessingUI();
+      state.generatingVideo = false;
+      updateVideoFormState();
+    }
+  }
+
+  async function submitVideo(evt) {
+    evt.preventDefault();
+    if (state.generatingVideo) return;
+    const input = $('#videoPrompt');
+    if (!input) return;
+    const prompt = input.value.trim();
+    const lim = limits();
+    clearVideoAlert();
+    if (prompt.length < 3) {
+      videoAlert('Descreva o vídeo com pelo menos 3 caracteres.');
+      input.focus();
+      return;
+    }
+    if (prompt.length > lim.max_video_prompt_chars) {
+      videoAlert('A descrição do vídeo excede o limite de ' + formatNumber(lim.max_video_prompt_chars) + ' caracteres.');
+      input.focus();
+      return;
+    }
+    const v = state.status && state.status.video ? state.status.video : null;
+    if (v && v.enabled === false) {
+      videoAlert('A geração de vídeos não está disponível neste servidor agora.', 'warn');
+      return;
+    }
+    if (v && (Number(v.remaining_global) || 0) <= 0) {
+      videoAlert('A cota gratuita de vídeos de hoje do servidor já foi usada. O limite é renovado à meia-noite (UTC).', 'warn');
+      return;
+    }
+    if (v && (Number(v.remaining_user) || 0) <= 0) {
+      videoAlert('Você atingiu o limite diário de ' + formatNumber(v.daily_per_user) + ' vídeos grátis. O limite é renovado à meia-noite (UTC).', 'warn');
+      return;
+    }
+    state.generatingVideo = true;
+    updateVideoFormState();
+    showVideoProcessing({ status: 'queued', progress: 0 });
+    try {
+      const data = await api('/api/videos', { method: 'POST', body: { prompt }, timeout: 30000 });
+      const video = data && data.video;
+      if (!video) throw new Error('O servidor não retornou o vídeo criado.');
+      mergeVideo(video);
+      startVideoPolling(video);
+      loadStatus().catch(() => {});
+    } catch (err) {
+      if (err && err.status === 401) { updateVideoFormState(); return; }
+      state.generatingVideo = false;
+      stopVideoProcessingUI();
+      let message = friendlyError(err);
+      if (err && err.retryAfter) message += ' Estimativa de liberação: ' + formatDuration(err.retryAfter) + '.';
+      videoAlert(message, 'err');
+      updateVideoFormState();
+      loadStatus().catch(() => {});
+    }
+  }
+
+  function openVideo(id) {
+    const video = state.videos.find((v) => v.id === id);
+    if (!video || video.status !== 'ok') return;
+    renderVideoResult(video);
+    const result = $('#videoResult');
+    if (result && result.scrollIntoView) {
+      try { result.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); } catch (_) { /* ignorar */ }
+    }
+  }
+
+  async function deleteVideo(id) {
+    if (!id) return;
+    if (!window.confirm('Excluir este vídeo? Essa ação não pode ser desfeita.')) return;
+    try {
+      await api('/api/videos/' + encodeURIComponent(id), { method: 'DELETE', timeout: 15000 });
+      state.videos = state.videos.filter((v) => v.id !== id);
+      if (state.lastVideo && state.lastVideo.id === id) {
+        state.lastVideo = null;
+        resetVideoPlayer();
+        const result = $('#videoResult');
+        if (result) result.hidden = true;
+      }
+      renderVideoGallery();
+      toast('Vídeo excluído.', 'ok');
+    } catch (err) {
+      if (!(err && err.status === 401)) toast(friendlyError(err), 'err');
+    }
+  }
+
   // ================================================================== SUPORTE
   function supportAlert(message, type = 'err', link = null) {
     const box = $('#supportAlert');
@@ -2176,7 +2693,7 @@
     if (!VIEW_META[view]) return;
     state.view = view;
     $$('.nav-item').forEach((btn) => btn.classList.toggle('is-active', btn.dataset.view === view));
-    ['chat', 'images', 'support'].forEach((name) => {
+    ['chat', 'images', 'videos', 'support'].forEach((name) => {
       const section = $('#view-' + name);
       if (section) section.hidden = name !== view;
     });
@@ -2190,6 +2707,12 @@
     if (view === 'images') {
       updateImageCounter();
       renderServiceUI();
+    }
+    if (view === 'videos') {
+      updateVideoCounter();
+      renderServiceUI();
+      renderVideoGallery();
+      updateVideoFormState();
     }
     if (view === 'support') renderEmailNote();
     if (view === 'chat') {
@@ -2437,6 +2960,40 @@
       });
     }
 
+    const videoForm = $('#videoForm');
+    if (videoForm) videoForm.addEventListener('submit', submitVideo);
+    const videoPrompt = $('#videoPrompt');
+    if (videoPrompt) videoPrompt.addEventListener('input', updateVideoCounter);
+    const videoClearBtn = $('#videoClearBtn');
+    if (videoClearBtn) {
+      videoClearBtn.addEventListener('click', () => {
+        if (state.generatingVideo) return;
+        if (videoPrompt) { videoPrompt.value = ''; updateVideoCounter(); videoPrompt.focus(); }
+        clearVideoAlert();
+      });
+    }
+    const videoReuseBtn = $('#videoReuseBtn');
+    if (videoReuseBtn) {
+      videoReuseBtn.addEventListener('click', () => {
+        if (!state.lastVideo || !videoPrompt) return;
+        videoPrompt.value = state.lastVideo.prompt || '';
+        updateVideoCounter();
+        videoPrompt.focus();
+        if (videoForm) {
+          try { videoForm.scrollIntoView({ behavior: 'smooth', block: 'start' }); } catch (_) { /* ignorar */ }
+        }
+      });
+    }
+    const videoGallery = $('#videoGallery');
+    if (videoGallery) {
+      videoGallery.addEventListener('click', (evt) => {
+        const btn = evt.target.closest('[data-action]');
+        if (!btn) return;
+        if (btn.dataset.action === 'delete-video') deleteVideo(btn.dataset.id);
+        if (btn.dataset.action === 'open-video') openVideo(btn.dataset.id);
+      });
+    }
+
     const supportForm = $('#supportForm');
     if (supportForm) supportForm.addEventListener('submit', submitSupport);
 
@@ -2460,6 +3017,7 @@
     updateCharCount();
     autoGrow();
     updateImageCounter();
+    updateVideoCounter();
     try {
       const auth = await api('/api/auth/status', { timeout: 15000 });
       state.auth = authFromPayload(auth);

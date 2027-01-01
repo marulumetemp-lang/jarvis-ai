@@ -20,7 +20,7 @@
   <img src="https://img.shields.io/badge/SQLite-local-003B57?style=flat-square&logo=sqlite&logoColor=white" alt="SQLite">
   <img src="https://img.shields.io/badge/Frontend-HTML%20%2B%20CSS%20%2B%20JS-F7DF1E?style=flat-square&logo=javascript&logoColor=black" alt="HTML, CSS e JavaScript puros">
   <img src="https://img.shields.io/badge/Docker-pronto-2496ED?style=flat-square&logo=docker&logoColor=white" alt="Docker">
-  <img src="https://img.shields.io/badge/Testes-76%20passando-0A9EDC?style=flat-square&logo=pytest&logoColor=white" alt="76 testes passando">
+  <img src="https://img.shields.io/badge/Testes-94%20passando-0A9EDC?style=flat-square&logo=pytest&logoColor=white" alt="94 testes passando">
   <img src="https://img.shields.io/badge/C%C3%B3digo%20de%20Conduta-Contributor%20Covenant%202.1-ff2020?style=flat-square" alt="Código de Conduta: Contributor Covenant 2.1">
 </p>
 
@@ -71,7 +71,7 @@ flowchart LR
 
 ## Qualidade e testes
 
-- **76 testes automatizados offline** (2 testes ao vivo opcionais, pulados por padrão) cobrindo acesso por código, login com Google (OAuth 2.0 / PKCE, sessão, logout e erros), cache de estáticos, upload/visão, privacidade, fallback, cotas, limites, imagens, suporte e roteamento.
+- **94 testes automatizados offline** (2 testes ao vivo opcionais, pulados por padrão) cobrindo acesso por código, login com Google (OAuth 2.0 / PKCE, sessão, logout e erros), cache de estáticos, upload/visão, privacidade, fallback, cotas, limites, imagens, vídeos (CLōD/LTX 2.5, cota diária, validação de MP4, erros), suporte e roteamento.
 - Nenhum teste comum acessa a internet ou gasta cota; os provedores são substituídos por fakes em `tests/conftest.py`.
 - CI no GitHub Actions roda a suíte em Python 3.12 a cada push/PR.
 - Verificação ao vivo no Render: análise real de imagem com `gemini-3.5-flash-lite` (cores e formas corretas), follow-up mantendo a imagem no contexto, isolamento entre navegadores (404 para terceiros) e geração real de imagem via fallback.
@@ -100,6 +100,7 @@ python -m pytest -q
 | Histórico | Conversas salvas por navegador (cookie assinado `jarvis_client`), com abrir, renomear (API) e excluir. |
 | Voz | Ditado por microfone (o texto vai para o campo e você revisa antes de enviar), leitura das respostas em voz alta, escolha de voz, velocidade de 0,6x a 1,6x, parar a qualquer momento e leitura automática opcional. |
 | Imagens | Geração real por provedor de imagem (Gemini/OpenAI-compatível) com fallback automático para o Pollinations gratuito; galeria, visualização, download e exclusão. Sem simulação: se nenhum provedor conseguir gerar, a interface mostra o erro específico. |
+| Vídeos | Geração real de vídeos curtos de **5 segundos com áudio** pelo modelo gratuito **LTX 2.5** do serviço **CLōD**: até **3 vídeos grátis por dia em todo o servidor** (cota controlada no backend e renovada à meia-noite UTC), acompanhamento do andamento na tela, player, galeria, download e exclusão. Se a geração falhar, a vaga do dia é devolvida. |
 | Resiliência | Se o provedor principal falhar, o JARVIS tenta outro provedor configurado — cada um no máximo uma vez (com no máximo 1 nova tentativa em erro transitório). |
 | Limites | Limites por minuto e por dia (por navegador e globais), limite de concorrência, tamanho de entrada/saída, histórico reduzido e proteção contra abuso. |
 | Uso | Tokens **medidos** informados pelo provedor são somados; respostas sem metadados de uso são sinalizadas e não entram na soma de tokens. |
@@ -132,7 +133,7 @@ jarvis-ai/
 ├── app/
 │   ├── main.py              # FastAPI: rotas, acesso, uploads, middleware, cabeçalhos, estáticos
 │   ├── config.py            # Configuração via .env (somente backend)
-│   ├── db.py                # SQLite: conversas, mensagens, imagens, uploads, uso, eventos, tickets
+│   ├── db.py                # SQLite: conversas, mensagens, imagens, vídeos, uploads, uso, eventos, tickets
 │   ├── security.py          # Sessão assinada, cookies, limite de taxa, validações
 │   ├── schemas.py           # Validação dos corpos das requisições
 │   ├── providers/
@@ -144,6 +145,8 @@ jarvis-ai/
 │   └── services/
 │       ├── chat.py          # Regras do chat, histórico multimodal, cotas, mensagens de erro
 │       ├── images.py        # Geração, validação de bytes, armazenamento e entrega
+│       ├── clod_video.py    # Cliente HTTP do serviço de vídeo CLōD (enviar, acompanhar, baixar)
+│       ├── videos.py        # Vídeos curtos: cota diária atômica, job assíncrono, validação de MP4
 │       ├── uploads.py       # Upload de imagens para visão (validação e armazenamento)
 │       └── email_service.py # Envio via SMTP
 ├── static/
@@ -159,7 +162,7 @@ jarvis-ai/
 │   ├── ISSUE_TEMPLATE/      # Modelos de bug e sugestão
 │   └── pull_request_template.md
 ├── tests/                   # Testes automatizados (pytest, provedores falsos, sem rede)
-├── data/                    # Criado em execução: jarvis.db + generated/ + uploads/ (ignorado pelo git)
+├── data/                    # Criado em execução: jarvis.db + generated/ + videos/ + uploads/ (ignorado pelo git)
 ├── run.py                   # Inicialização do servidor (Uvicorn)
 ├── docker-entrypoint.py     # Ajusta o dono do volume persistente e reduz privilégios no contêiner
 ├── requirements.txt         # Dependências de execução
@@ -241,7 +244,7 @@ Copie `.env.example` para `.env`. As principais variáveis:
 | `JARVIS_OPEN_ACCESS` | `true` (padrão do `.env.example`) libera o acesso público **sem código/senha** para qualquer pessoa. Tem prioridade sobre `JARVIS_ACCESS_CODE`. Use `false` se quiser exigir login. |
 | `JARVIS_ACCESS_CODE` | Código opcional exigido na tela de login **somente quando `JARVIS_OPEN_ACCESS=false`**. Se ambos ficarem vazios/desligados, o app só aceita acesso direto local (`127.0.0.1`/`::1`) sem cabeçalhos de proxy. |
 | `JARVIS_SECRET_KEY` | Chave usada para assinar os cookies de sessão (`jarvis_session`, `jarvis_client` e `jarvis_oauth_state`). Gere com `python -c "import secrets; print(secrets.token_hex(32))"`. Sem ela, o app usa uma chave temporária e as sessões caem ao reiniciar. |
-| `JARVIS_DATA_DIR` | Pasta de dados (padrão `jarvis-ai/data`). Contém `jarvis.db`, `generated/` e `uploads/`. |
+| `JARVIS_DATA_DIR` | Pasta de dados (padrão `jarvis-ai/data`). Contém `jarvis.db`, `generated/`, `videos/` e `uploads/`. |
 | `LOGIN_RATE_LIMIT_PER_10MIN` | Tentativas de login por IP a cada 10 minutos (padrão 10). Vale para o código de acesso e para o início do login com Google. |
 | `GOOGLE_CLIENT_ID` | ID do cliente OAuth 2.0 (tipo **Aplicativo da Web**) criado no Google Cloud. Necessário para o login com Google. |
 | `GOOGLE_CLIENT_SECRET` | Segredo do mesmo cliente OAuth 2.0. Fica somente no servidor; nunca vai ao frontend nem ao repositório. |
@@ -276,6 +279,19 @@ Cada provedor compatível com OpenAI aceita `*_IMAGE_MODEL` próprio (`OPENAI_IM
 
 **Modelos:** o seletor de modelos da interface é montado a partir de `GET /api/models`: ele lista os modelos disponíveis na conta de cada provedor configurado (com cache) e sempre inclui o modelo padrão de cada um. Se a listagem falhar, o app usa os modelos padrão do `.env` sem quebrar.
 
+### Vídeos (CLōD · LTX 2.5)
+
+| Variável | Descrição |
+| --- | --- |
+| `CLOD_API_KEY` | Chave de API da conta CLōD (`https://app.clod.io`). Fica somente no servidor; sem ela, a seção **Vídeos** fica indisponível (o resto do site continua funcionando). |
+| `CLOD_BASE_URL` | Endpoint da API CLōD (padrão `https://api.clod.io/v1`). |
+| `CLOD_VIDEO_MODEL` | Modelo de vídeo (padrão `clod/ltx-2p5`, o modelo gratuito LTX 2.5 com 3 vídeos grátis por dia; os demais modelos de vídeo são pagos). |
+| `CLOD_VIDEO_SECONDS` | Duração do clipe em segundos (padrão `5`, faixa 1–10; alterar para mais de 5 pode sair da cota gratuita). |
+| `VIDEO_TIMEOUT_SECONDS` | Tempo máximo de espera pela geração (padrão `300`). |
+| `VIDEO_POLL_INTERVAL_SECONDS` | Intervalo entre consultas ao serviço de vídeo (padrão `4`). |
+
+A API CLōD é assíncrona: o JARVIS envia o trabalho, acompanha em segundo plano e baixa o MP4 autenticado (o link assinado do provedor expira em 24 h) para `data/videos/`, servindo-o pela própria API somente ao dono do vídeo. A chave nunca vai ao frontend nem aos logs.
+
 ### Limites do aplicativo (contados no servidor)
 
 Estes números **não são cotas dos provedores** — são limites do próprio JARVIS para evitar abuso e controlar custo.
@@ -284,26 +300,31 @@ Estes números **não são cotas dos provedores** — são limites do próprio J
 | --- | --- | --- |
 | `RATE_LIMIT_PER_MINUTE` | 12 | Mensagens de chat por minuto por navegador. |
 | `IMAGE_RATE_LIMIT_PER_MINUTE` | 6 | Gerações de imagem por minuto por navegador. |
+| `VIDEO_RATE_LIMIT_PER_MINUTE` | 2 | Gerações de vídeo por minuto por navegador. |
 | `DAILY_REQUESTS_PER_USER` | 120 | Respostas de chat bem-sucedidas por dia (UTC) por navegador. |
 | `DAILY_REQUESTS_GLOBAL` | 600 | Respostas de chat bem-sucedidas por dia (UTC) no servidor. |
 | `DAILY_IMAGE_REQUESTS_PER_USER` | 15 | Imagens geradas por dia (UTC) por navegador. |
 | `DAILY_IMAGE_REQUESTS_GLOBAL` | 60 | Imagens geradas por dia (UTC) no servidor. |
+| `DAILY_VIDEO_REQUESTS_PER_USER` | 3 | Vídeos por dia (UTC) por usuário. O padrão iguala a cota gratuita da conta CLōD. |
+| `DAILY_VIDEO_REQUESTS_GLOBAL` | 3 | Vídeos por dia (UTC) em todo o servidor. **Não aumente** acima da cota gratuita da conta CLōD (3/dia): acima disso o serviço recusa por falta de saldo, sem cobrar. |
 | `DAILY_SUPPORT_PER_HOUR` | 3 | Mensagens de suporte por hora (janela móvel) por navegador. Há também um limite fixo de 2 por minuto. |
 | `MAX_CONCURRENCY` | 2 | Chamadas simultâneas aos provedores de IA. |
 | `MAX_INFLIGHT_PER_CLIENT` | 2 | Solicitações simultâneas por navegador. |
 | `MAX_OUTPUT_TOKENS` | 2048 | Limite de tokens de saída pedido ao modelo. |
 | `MAX_INPUT_CHARS` | 6000 | Tamanho máximo de uma mensagem de chat. |
 | `MAX_IMAGE_PROMPT_CHARS` | 800 | Tamanho máximo da descrição de imagem. |
+| `MAX_VIDEO_PROMPT_CHARS` | 1000 | Tamanho máximo da descrição de vídeo. |
 | `HISTORY_MAX_MESSAGES` / `HISTORY_MAX_CHARS` | 12 / 12000 | Histórico enviado ao modelo (mensagens mais recentes). |
 | `MAX_UPLOAD_BYTES` | 5242880 (5 MB) | Tamanho máximo da imagem enviada para análise (PNG, JPG ou WEBP, validada pelos bytes reais). |
 | `MAX_UPLOAD_STORAGE_BYTES` | 268435456 (256 MB) | Orçamento total em disco para imagens enviadas; ao passar disso, os uploads mais antigos são apagados. |
 | `MAX_CONVERSATIONS_PER_USER` | 100 | Conversas mantidas por navegador (as mais antigas são removidas). |
-| `CHAT_TIMEOUT_SECONDS` / `IMAGE_TIMEOUT_SECONDS` | 45 / 120 | Tempo máximo de espera por resposta. |
+| `CHAT_TIMEOUT_SECONDS` / `IMAGE_TIMEOUT_SECONDS` / `VIDEO_TIMEOUT_SECONDS` | 45 / 120 / 300 | Tempo máximo de espera por resposta, imagem e vídeo. |
+| `VIDEO_POLL_INTERVAL_SECONDS` | 4 | Intervalo entre consultas ao estado do vídeo no serviço CLōD. |
 | `MAX_RETRIES_PER_CANDIDATE` | 1 | Nova tentativa automática por candidato em erro transitório (0 a 3). |
 | `RETRY_DELAY_SECONDS` | 0.6 | Espera antes da nova tentativa. |
 | `COOLDOWN_MIN_SECONDS` / `COOLDOWN_MAX_SECONDS` | 20 / 3600 | Faixa do tempo de espera após cota esgotada (o app usa o tempo sugerido pelo provedor quando existe). |
 
-Os limites diários contam apenas requisições **bem-sucedidas** desde a meia-noite UTC; falhas de cota ou validação não consomem sua cota diária do app. Limites por minuto usam uma janela deslizante em memória (reiniciam se o servidor reiniciar).
+Os limites diários de chat e imagem contam apenas requisições **bem-sucedidas** desde a meia-noite UTC; falhas de cota ou validação não consomem sua cota diária do app. Nos vídeos, a vaga do dia é reservada de forma atômica antes do envio ao CLōD (para nunca passar da cota gratuita nem em pedidos simultâneos) e é devolvida se a geração falhar. Limites por minuto usam uma janela deslizante em memória (reiniciam se o servidor reiniciar).
 
 ### E-mail / Suporte (opcional)
 
@@ -339,7 +360,7 @@ Na pasta `jarvis-ai`, com o ambiente virtual ativado:
 python -m pytest -q
 ```
 
-Os testes usam provedores falsos e cobrem: bloqueio de acesso e login, acesso público sem senha (`JARVIS_OPEN_ACCESS`), login com Google (fluxo OAuth 2.0 com PKCE e state, troca de código simulada, sessão, logout, erros, modos de acesso e `/privacidade`), cookies, limite de tentativas, upload e análise de imagens (validação, privacidade, visão real e provedor sem visão), cabeçalhos de segurança, chat e histórico, fallback entre provedores, retry único em erro transitório, mensagem exata de cota esgotada, erros de conteúdo/autenticação, limites por minuto e diários, isolamento entre navegadores, imagens (sucesso, fallback, cota, bytes inválidos, download e exclusão), Pollinations (sucesso, limite gratuito 402 com `retry_after`, mapeamento de erros, fallback Gemini → Pollinations e ativação/desativação), suporte (gravado, enviado, falha de SMTP e limite) e o roteador (cooldowns, ordem de candidatos, classificação de erros, concorrência). Nenhum teste automatizado comum acessa a internet.
+Os testes usam provedores falsos e cobrem: bloqueio de acesso e login, acesso público sem senha (`JARVIS_OPEN_ACCESS`), login com Google (fluxo OAuth 2.0 com PKCE e state, troca de código simulada, sessão, logout, erros, modos de acesso e `/privacidade`), cookies, limite de tentativas, upload e análise de imagens (validação, privacidade, visão real e provedor sem visão), cabeçalhos de segurança, chat e histórico, fallback entre provedores, retry único em erro transitório, mensagem exata de cota esgotada, erros de conteúdo/autenticação, limites por minuto e diários, isolamento entre navegadores, imagens (sucesso, fallback, cota, bytes inválidos, download e exclusão), vídeos (fluxo assíncrono completo, idempotência, validação de MP4, download, limites por usuário e global, isolamento entre usuários, erros do CLōD sem vazar detalhes, retry de consulta, timeout, devolução da vaga em falha, exigência de login, interrupção no reinício e configuração por env), Pollinations (sucesso, limite gratuito 402 com `retry_after`, mapeamento de erros, fallback Gemini → Pollinations e ativação/desativação), suporte (gravado, enviado, falha de SMTP e limite) e o roteador (cooldowns, ordem de candidatos, classificação de erros, concorrência). Nenhum teste automatizado comum acessa a internet.
 
 Os testes ao vivo são **opcionais** e gastam cota real do provedor configurado no `.env`:
 
@@ -356,12 +377,13 @@ $env:RUN_LIVE_TESTS = "1"; python -m pytest -q tests/test_live.py
 5. **Configurações:** confira modelo selecionado, uso do dia, saúde dos provedores e "Sair".
 6. **Imagens:** descreva uma cena e clique em "Gerar imagem". Se o provedor tiver cota, a imagem aparece, fica na galeria e pode ser baixada/excluída. Sem cota, deve aparecer um erro específico de imagem (não uma imagem falsa).
 6.1. **Análise de imagem:** no chat, clique no clipe (ou cole uma imagem com Ctrl+V), escolha um PNG/JPG/WEBP de até 5 MB, escreva "O que aparece nesta imagem?" (ou deixe em branco) e envie. A imagem aparece no balão do usuário e a resposta deve descrever o conteúdo real da imagem; a mensagem seguinte mantém a imagem no contexto.
+6.2. **Vídeos:** abra **Vídeos**, descreva uma cena e clique em "Gerar vídeo (5 s)". O painel mostra o progresso; em cerca de um minuto o vídeo aparece no player e na galeria, com áudio e duração de 5 s, podendo ser assistido, baixado ou excluído. A cota gratuita do dia aparece na lateral e no painel de uso; ao atingir 3 vídeos no dia (ou se `CLOD_API_KEY` não estiver configurada), a interface explica o motivo sem simular resultado.
 7. **Suporte:** abra o FAQ e envie o formulário. Sem SMTP, deve dizer que o ticket foi registrado com protocolo, mas que o envio automático de e-mail não está ativo, e mostrar o link para abrir uma issue no GitHub. Com SMTP configurado, o texto só pode dizer "enviada" após aceite real do servidor.
 8. **Celular:** reduza a janela ou abra no celular; o menu vira gaveta e o layout se adapta sem rolagem horizontal.
 
 ---
 
-## 7. Geração de imagens: como funciona e cotas reais
+## 7. Geração de imagens e vídeos: como funciona e cotas reais
 
 A geração é **real** e nada é simulado: o JARVIS envia a descrição ao provedor, valida os bytes mágicos da imagem recebida (PNG/JPEG/WebP) e só então salva em `data/generated/`. A interface só exibe a imagem depois disso.
 
@@ -402,6 +424,16 @@ A análise é **real**, não simulada: a imagem enviada é decodificada, validad
 - O histórico reenvia no máximo as **2 imagens mais recentes** da conversa para controlar custo; as mais antigas continuam visíveis no histórico, mas viram só texto para o modelo.
 - Apenas provedores com visão são tentados quando há imagem; se nenhum estiver configurado, o erro é `503 vision_not_configured`.
 - Uploads com mais de 3 dias são removidos automaticamente (registro + arquivo), assim como os mais antigos quando o total passa de `MAX_UPLOAD_STORAGE_BYTES` (256 MB); o diretório é apagado em reinícios/deploys do plano gratuito. O limite de upload é 20 envios por minuto por navegador.
+
+### Geração de vídeos curtos (CLōD · LTX 2.5)
+
+A seção **Vídeos** gera clipes reais de **5 segundos com áudio** usando o modelo gratuito **LTX 2.5** (`clod/ltx-2p5`) do serviço **CLōD** (`https://api.clod.io/v1`). Nada é simulado: o JARVIS envia a descrição, acompanha o trabalho, baixa o MP4 autenticado, valida os bytes mágicos (`ftyp`) e só então exibe o vídeo.
+
+- **Cota gratuita:** a conta CLōD oferece **3 vídeos grátis por dia**, renovados à meia-noite UTC. O JARVIS reserva cada vaga de forma atômica no SQLite antes de enviar o trabalho e limita **3 por dia em todo o servidor** (`DAILY_VIDEO_REQUESTS_GLOBAL=3`) e 3 por usuário; pedidos simultâneos não conseguem passar do limite. Se a geração falhar (cota, política de conteúdo, indisponibilidade, timeout), a vaga do dia é devolvida. Os demais modelos de vídeo do CLōD são pagos — não são usados.
+- **Assíncrono:** `POST /api/videos` devolve imediatamente o vídeo com estado `queued` (HTTP 200) e a geração roda em segundo plano no servidor; o frontend consulta `GET /api/videos/{id}` a cada 2,5 s e mostra progresso e tempo decorrido. Se o servidor reiniciar no meio de uma geração, os vídeos presos viram `failed` com aviso claro.
+- **Arquivo e privacidade:** o MP4 é baixado pelo servidor (rota autenticada do CLōD) para `data/videos/` e servido por `GET /api/videos/{id}/file` somente ao mesmo usuário/navegador que o criou (com suporte a `Range`, necessário para o player, e `?download=1` para baixar). Outro usuário recebe 404. O vídeo pode ser excluído pela interface (registro + arquivo).
+- **Erros mapeados:** os códigos do CLōD (`free_requests_exhausted`, `insufficient_quota`, `free_allowance_unavailable`, `human_check_required`, `invalid_api_key`, `model_at_capacity`, `content_policy_violation`, entre outros) viram mensagens claras em português; detalhes técnicos ficam apenas nos eventos internos, com segredos sanitizados. A chave `CLOD_API_KEY` nunca sai do servidor.
+- **Limitações:** no plano gratuito do Render o disco é efêmero, então vídeos e a contagem diária local podem se perder em reinícios/deploys (a conta CLōD continua limitando a 3/dia e sem saldo não há cobrança). A descrição do vídeo é enviada ao CLōD (`api.clod.io`); não envie conteúdo sensível. A geração costuma levar cerca de 1 minuto e pode falhar se o modelo estiver sobrecarregado.
 
 ---
 
@@ -663,6 +695,11 @@ Todas as respostas de erro seguem `{"error": {"code": "...", "message": "...", "
 | `GET /api/images` | Sessão | Galeria do navegador. |
 | `GET /api/images/{id}/file` | Sessão | Entrega o arquivo (`?download=1` força download). |
 | `DELETE /api/images/{id}` | Sessão | Exclui registro e arquivo. |
+| `POST /api/videos` | Sessão | `{"prompt"}` → reserva uma vaga da cota diária e enfileira um vídeo de 5 s (`queued`); devolve `{"video": {...}}`. |
+| `GET /api/videos` | Sessão | Lista os vídeos não falhos do usuário (até 24 recentes). |
+| `GET /api/videos/{id}` | Sessão | Estado do vídeo (`queued`, `processing`, `ok`, `failed`), progresso, metadados e URL do arquivo. |
+| `GET /api/videos/{id}/file` | Sessão | Entrega o MP4 validado (`?download=1` força download; suporta `Range`). |
+| `DELETE /api/videos/{id}` | Sessão | Exclui registro e arquivo (409 enquanto estiver em geração). |
 | `POST /api/support` | Sessão | `{"subject", "message", "email"?}` → registra ticket e tenta enviar por SMTP. |
 
 A documentação interativa (`/docs`, `/openapi.json`) fica desativada de propósito.
@@ -675,6 +712,7 @@ A documentação interativa (`/docs`, `/openapi.json`) fica desativada de propó
 - **SQLite + limitadores em memória:** feitos para um único processo. Para várias instâncias seria necessário banco externo e limitadores compartilhados.
 - **Dados por conta ou navegador:** com o login Google, o histórico fica vinculado à conta (tabela `users`) e o cookie `jarvis_client` é vinculado ao cliente estável dela; sem login, fica vinculado ao cookie `jarvis_client` anônimo. Limpar cookies ou trocar de navegador/dispositivo sem login equivale a um novo usuário. No plano gratuito do Render, sem disco persistente, contas e histórico podem se perder em reinícios/deploys.
 - **Imagens dependem do provedor:** a chave gratuita do Gemini usada no desenvolvimento não tem cota para modelos de imagem; o app então usa o Pollinations gratuito, com limite de 1 imagem a cada 45 s por rede, até 768x768 e possível marca d'água. Geração sem essas restrições exige habilitar cota no Gemini ou configurar outro provedor de imagem.
+- **Vídeos dependem da cota gratuita do CLōD:** são 3 vídeos de 5 s por dia em todo o servidor (cota da conta CLōD, renovada à meia-noite UTC); ao esgotar, a interface explica e não cobra nada. O modelo gratuito entrega 720p com áudio e leva cerca de 1 minuto por vídeo. Sem `CLOD_API_KEY` a seção fica indisponível. No plano gratuito do Render, vídeos salvos em `data/videos/` e a contagem diária local são perdidos em reinícios/deploys.
 - **Voz depende do navegador:** qualidade, vozes e disponibilidade de reconhecimento variam entre Chrome, Edge, Safari e Firefox/dispositivo.
 - **Análise de imagens depende de provedor com visão:** usa o modelo de chat configurado (Gemini ou compatível com visão). A qualidade segue o modelo; no plano gratuito do Gemini, a cota de visão é a mesma do chat. Imagens enviadas ficam no disco efêmero do Render e são apagadas em reinícios/deploys e após 3 dias; o histórico reenvia só as 2 imagens mais recentes.
 - **Sem busca na internet:** o modelo responde apenas com o conhecimento dele e o histórico da conversa.
@@ -689,11 +727,12 @@ A documentação interativa (`/docs`, `/openapi.json`) fica desativada de propó
 - **Markdown chat** with conversation history, per-browser isolation, copy button, text-to-speech and retry on failure.
 - **Real multimodal image understanding:** attach a PNG/JPG/WEBP image (up to 5 MB) via the paperclip or `Ctrl+V`; the image is sent to Gemini (or any vision-capable OpenAI-compatible provider) and the two most recent images stay in the conversation context. Uploads are private to the browser that sent them and expire after 3 days.
 - **Real image generation** through Gemini or OpenAI-compatible image models, with automatic fallback to the free Pollinations endpoint (no simulated results).
+- **Free short videos (5 s with audio):** the Videos studio uses the free LTX 2.5 model on CLōD (`clod/ltx-2p5`) with a server-side atomic daily cap of **3 free videos per day** shared across the whole site (renews at 00:00 UTC), background processing with live progress, HTML5 player, gallery, download and delete. Failed generations return the daily slot; MP4 bytes are validated and stored on the server, served only to their owner.
 - **Multi-provider routing** across Google Gemini, OpenAI, Groq, OpenRouter, DeepSeek and custom endpoints, with priority, single retry on transient errors, cooldowns and an explicit quota-exhausted message.
 - **Browser voice** using the Web Speech API for dictation and read-aloud, with no API cost.
 - **Google sign-in (OAuth 2.0 / OpenID Connect):** "Entrar com Google" button, authorization code flow with PKCE and signed state cookie, backend-only token exchange using the basic `openid email profile` scopes, a `users` table for automatic account creation, the app's own signed session cookie and a privacy policy at `/privacidade`. Can be required (`JARVIS_REQUIRE_GOOGLE_LOGIN=true`) or optional alongside open access / access code.
 - **Security and limits:** signed `HttpOnly` cookies, Google sign-in, optional access code or public open access, per-minute and daily limits, concurrency caps, magic-byte upload validation, restrictive CSP and no secrets in the frontend or logs.
-- **Free-tier deployment:** Dockerfile + `render.yaml` blueprint, plus an offline pytest suite with 76 tests and GitHub Actions CI.
+- **Free-tier deployment:** Dockerfile + `render.yaml` blueprint, plus an offline pytest suite with 94 tests and GitHub Actions CI.
 
 **Live demo (free Render tier — may take 30–60 s to wake up):** https://jarvis-ai-q8vm.onrender.com
 

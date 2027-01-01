@@ -684,6 +684,43 @@ table { border-collapse: collapse; }
   border: 1px dashed var(--line-2); color: var(--muted-2); font-size: 0.85rem; line-height: 1.6;
 }
 
+/* ---------- Vídeos ---------- */
+.video-shimmer { aspect-ratio: 16 / 9; max-width: 560px; }
+.video-frame { aspect-ratio: 16 / 9; width: 100%; max-width: 680px; background: #000; }
+.video-player { display: block; width: 100%; height: 100%; background: #000; object-fit: contain; }
+.gallery.video-gallery { grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); }
+.gallery-card.video-card { aspect-ratio: 16 / 9; background: #060608; }
+.video-preview { width: 100%; height: 100%; object-fit: cover; display: block; transition: transform 0.6s var(--ease); }
+.gallery-card.video-card:hover .video-preview { transform: scale(1.05); }
+.video-open {
+  position: absolute; inset: 0; z-index: 1; display: grid; place-items: center; width: 100%;
+  border: 0; padding: 0; background: transparent; cursor: pointer; color: #fff;
+}
+.video-open:focus-visible { outline: 2px solid var(--red-bright); outline-offset: -4px; }
+.video-play-badge {
+  display: grid; place-items: center; width: 46px; height: 46px; border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.35); background: rgba(5, 5, 6, 0.55); color: #fff;
+  backdrop-filter: blur(6px); transition: transform 0.25s var(--ease), background 0.25s, border-color 0.25s;
+}
+.video-play-badge .icon { width: 20px; height: 20px; margin-left: 2px; }
+.video-open:hover .video-play-badge, .video-open:focus-visible .video-play-badge {
+  transform: scale(1.08); background: rgba(225, 6, 0, 0.82); border-color: rgba(255, 255, 255, 0.6);
+}
+.video-card .gallery-overlay { z-index: 2; pointer-events: none; }
+.video-card .gallery-overlay .gallery-prompt { pointer-events: none; }
+.video-card .gallery-overlay .gallery-actions { pointer-events: auto; }
+.video-card.is-processing { display: flex; align-items: flex-end; }
+.video-card.is-processing .shimmer { z-index: 0; }
+.video-progress-info {
+  position: relative; z-index: 1; display: flex; flex-direction: column; gap: 3px; width: 100%;
+  padding: 40px 12px 12px; background: linear-gradient(180deg, transparent, rgba(5, 5, 6, 0.94));
+}
+.video-progress-label { font-family: var(--font-mono); font-size: 0.64rem; letter-spacing: 0.03em; color: #ffb8b3; }
+.video-progress-prompt {
+  font-size: 0.72rem; line-height: 1.4; color: #dcdce3;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+}
+
 /* ============================================================
    SUPORTE
    ============================================================ */

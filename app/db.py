@@ -63,6 +63,32 @@ CREATE TABLE IF NOT EXISTS images (
 );
 CREATE INDEX IF NOT EXISTS idx_img_client ON images(client_id, created_at DESC);
 
+CREATE TABLE IF NOT EXISTS videos (
+    id TEXT PRIMARY KEY,
+    client_id TEXT NOT NULL,
+    prompt TEXT NOT NULL,
+    provider TEXT,
+    model TEXT,
+    job_id TEXT,
+    seconds INTEGER,
+    file_name TEXT,
+    mime TEXT,
+    size_bytes INTEGER,
+    width INTEGER,
+    height INTEGER,
+    duration_seconds REAL,
+    progress INTEGER NOT NULL DEFAULT 0,
+    status TEXT NOT NULL,
+    error_code TEXT,
+    error_message TEXT,
+    created_at REAL NOT NULL,
+    updated_at REAL NOT NULL,
+    completed_at REAL,
+    latency_ms INTEGER
+);
+CREATE INDEX IF NOT EXISTS idx_video_client ON videos(client_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_video_status ON videos(status);
+
 CREATE TABLE IF NOT EXISTS api_requests (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     client_id TEXT NOT NULL,
@@ -284,6 +310,47 @@ class Database:
             ).fetchone()
         return int(row["n"])
 
+    def reserve_request(
+        self, client_id: str, kind: str, *, since: float, per_user_limit: int, global_limit: int
+    ) -> tuple[bool, str, int | None]:
+        """Reserva uma vaga da cota diária de forma atômica (evita corrida entre pedidos simultâneos).
+
+        Retorna ``(ok, motivo, id_da_reserva)``; o id permite desfazer exatamente esta reserva
+        se a geração falhar, mesmo com outros pedidos do mesmo cliente em andamento.
+        """
+        with closing(self._connect()) as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            try:
+                user_count = conn.execute(
+                    "SELECT COUNT(*) AS n FROM api_requests WHERE client_id = ? AND kind = ? AND created_at >= ?",
+                    (client_id, kind, since),
+                ).fetchone()["n"]
+                if int(user_count) >= per_user_limit:
+                    conn.rollback()
+                    return False, "user", None
+                global_count = conn.execute(
+                    "SELECT COUNT(*) AS n FROM api_requests WHERE kind = ? AND created_at >= ?", (kind, since)
+                ).fetchone()["n"]
+                if int(global_count) >= global_limit:
+                    conn.rollback()
+                    return False, "global", None
+                cur = conn.execute(
+                    "INSERT INTO api_requests (client_id, kind, created_at) VALUES (?, ?, ?)",
+                    (client_id, kind, time.time()),
+                )
+                conn.commit()
+                return True, "ok", int(cur.lastrowid)
+            except Exception:
+                conn.rollback()
+                raise
+
+    def remove_request(self, request_id: int, client_id: str) -> None:
+        """Desfaz uma reserva específica (usado quando a geração falha antes de consumir a cota)."""
+        with closing(self._connect()) as conn, conn:
+            conn.execute(
+                "DELETE FROM api_requests WHERE id = ? AND client_id = ?", (request_id, client_id)
+            )
+
     # ------------------------------------------------------------------ uso / eventos
     def record_usage(
         self,
@@ -413,6 +480,80 @@ class Database:
                 return None
             conn.execute("DELETE FROM images WHERE id = ?", (image_id,))
             return dict(row)
+
+    # ------------------------------------------------------------------ vídeos
+    def add_video(
+        self, *, client_id: str, prompt: str, provider: str, model: str | None,
+        seconds: int | None, status: str = "queued", video_id: str | None = None,
+    ) -> dict[str, Any]:
+        video_id = video_id or uuid.uuid4().hex
+        now = time.time()
+        with closing(self._connect()) as conn, conn:
+            conn.execute(
+                """
+                INSERT INTO videos (id, client_id, prompt, provider, model, seconds, status, created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (video_id, client_id, prompt, provider, model, seconds, status, now, now),
+            )
+        return {
+            "id": video_id, "client_id": client_id, "prompt": prompt, "provider": provider, "model": model,
+            "seconds": seconds, "status": status, "progress": 0, "created_at": now, "updated_at": now,
+            "job_id": None, "file_name": None, "mime": None, "size_bytes": None, "width": None,
+            "height": None, "duration_seconds": None, "error_code": None, "error_message": None,
+            "completed_at": None, "latency_ms": None,
+        }
+
+    _VIDEO_UPDATE_FIELDS = frozenset({
+        "job_id", "file_name", "mime", "size_bytes", "width", "height", "duration_seconds", "progress",
+        "status", "error_code", "error_message", "completed_at", "latency_ms",
+    })
+
+    def update_video(self, video_id: str, **fields: Any) -> dict[str, Any] | None:
+        updates = {key: value for key, value in fields.items() if key in self._VIDEO_UPDATE_FIELDS}
+        updates["updated_at"] = time.time()
+        with closing(self._connect()) as conn, conn:
+            assignments = ", ".join(f"{key} = ?" for key in updates)
+            conn.execute(f"UPDATE videos SET {assignments} WHERE id = ?", [*updates.values(), video_id])
+            row = conn.execute("SELECT * FROM videos WHERE id = ?", (video_id,)).fetchone()
+        return _row_to_dict(row)
+
+    def get_video(self, video_id: str) -> dict[str, Any] | None:
+        with closing(self._connect()) as conn:
+            row = conn.execute("SELECT * FROM videos WHERE id = ?", (video_id,)).fetchone()
+        return _row_to_dict(row)
+
+    def list_videos(self, client_id: str, limit: int = 24) -> list[dict[str, Any]]:
+        with closing(self._connect()) as conn:
+            rows = conn.execute(
+                "SELECT * FROM videos WHERE client_id = ? AND status != 'failed' ORDER BY created_at DESC LIMIT ?",
+                (client_id, limit),
+            ).fetchall()
+        return [dict(r) for r in rows]
+
+    def delete_video(self, video_id: str, client_id: str) -> dict[str, Any] | None:
+        with closing(self._connect()) as conn, conn:
+            row = conn.execute(
+                "SELECT * FROM videos WHERE id = ? AND client_id = ?", (video_id, client_id)
+            ).fetchone()
+            if not row:
+                return None
+            conn.execute("DELETE FROM videos WHERE id = ?", (video_id,))
+            return dict(row)
+
+    def fail_unfinished_videos(self, message: str) -> int:
+        """Marca vídeos que ficaram presos em fila/processamento após um reinício do servidor."""
+        now = time.time()
+        with closing(self._connect()) as conn, conn:
+            cur = conn.execute(
+                """
+                UPDATE videos SET status = 'failed', error_code = 'interrupted', error_message = ?,
+                    completed_at = ?, updated_at = ?
+                WHERE status IN ('queued', 'processing')
+                """,
+                (message, now, now),
+            )
+            return int(cur.rowcount or 0)
 
     # ------------------------------------------------------------------ uploads de imagem (chat com visão)
     def add_upload(
