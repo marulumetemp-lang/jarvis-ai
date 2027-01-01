@@ -9,7 +9,7 @@ Assistente pessoal de IA com visual **ELITE** (preto, vermelho e branco), chat e
 - **Voz:** Web Speech API nativa do navegador (`SpeechRecognition` para escutar e `speechSynthesis` para ler) — sem custo de API.
 - **Segurança:** código de acesso, cookies assinados, limites por minuto/dia, proteção contra abuso e cabeçalhos de segurança.
 
-> **Estado deste pacote:** o projeto foi executado e testado localmente. Ele **ainda não foi publicado**; este README traz as instruções para você publicar.
+> **Estado deste pacote:** publicado no Render (plano gratuito) em **https://jarvis-ai-q8vm.onrender.com** — entre com o código de acesso configurado no `.env`. Como o plano é gratuito, o serviço dorme após cerca de 15 minutos sem acessos (o primeiro acesso depois disso demora ~30–60 s) e o armazenamento é efêmero. Este README traz o passo a passo para publicar em outro lugar, migrar ou ativar disco persistente.
 
 ---
 
@@ -355,7 +355,7 @@ Comportamento do endpoint `POST /api/support`:
 
 ## 11. Publicação (como colocar no ar)
 
-> Esta seção é um guia. O projeto **ainda não foi publicado** por quem o desenvolveu; escolha uma das opções abaixo.
+> O projeto já está publicado no Render (plano gratuito) em **https://jarvis-ai-q8vm.onrender.com**. As opções abaixo servem para publicar em outro lugar, migrar ou ativar recursos pagos.
 
 ### Opção A — Docker (qualquer servidor ou plataforma)
 
