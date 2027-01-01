@@ -6,7 +6,12 @@ import json
 import re
 import struct
 
+from fastapi.testclient import TestClient
+
 from app import android_app
+from app.config import Settings
+from app.main import create_app
+from conftest import FakeProvider
 
 FINGERPRINT_RE = re.compile(r"^([0-9A-F]{2}:){31}[0-9A-F]{2}$")
 
@@ -150,3 +155,29 @@ def test_apk_download_serves_verified_file(make_client):
     assert info["sha256"] in page.text
     assert info["size_label"] in page.text
     assert info["filename"] in page.text
+
+
+def test_android_routes_are_public_with_google_login_required(tmp_path):
+    settings = Settings(
+        access_code="",
+        open_access=False,
+        secret_key="s" * 48,
+        data_dir=tmp_path / "data",
+        google_client_id="cid-de-teste.apps.googleusercontent.com",
+        google_client_secret="segredo-de-teste",
+        google_redirect_uri="https://jarvis.example/api/auth/google/callback",
+        google_login_required=True,
+        max_retries_per_candidate=0,
+        retry_delay_seconds=0.0,
+        rate_limit_per_minute=50,
+    )
+    with TestClient(create_app(settings, providers=[FakeProvider("gemini")]), client=("203.0.113.90", 5000)) as client:
+        # A API continua protegida pelo login, mas as páginas públicas do app ficam acessíveis.
+        assert client.get("/api/status").status_code == 401
+        assert client.get("/manifest.webmanifest").status_code == 200
+        assert client.get("/.well-known/assetlinks.json").status_code == 200
+        assert client.get("/app").status_code == 200
+        apk = client.get("/download/android")
+        assert apk.status_code == 200
+        assert apk.headers["content-type"] == "application/vnd.android.package-archive"
+        assert "no-cache" in apk.headers["cache-control"]

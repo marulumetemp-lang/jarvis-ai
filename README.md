@@ -20,7 +20,7 @@
   <img src="https://img.shields.io/badge/SQLite-local-003B57?style=flat-square&logo=sqlite&logoColor=white" alt="SQLite">
   <img src="https://img.shields.io/badge/Frontend-HTML%20%2B%20CSS%20%2B%20JS-F7DF1E?style=flat-square&logo=javascript&logoColor=black" alt="HTML, CSS e JavaScript puros">
   <img src="https://img.shields.io/badge/Docker-pronto-2496ED?style=flat-square&logo=docker&logoColor=white" alt="Docker">
-  <img src="https://img.shields.io/badge/Testes-104%20passando-0A9EDC?style=flat-square&logo=pytest&logoColor=white" alt="104 testes passando">
+  <img src="https://img.shields.io/badge/Testes-125%20passando-0A9EDC?style=flat-square&logo=pytest&logoColor=white" alt="125 testes passando">
   <img src="https://img.shields.io/badge/C%C3%B3digo%20de%20Conduta-Contributor%20Covenant%202.1-ff2020?style=flat-square" alt="Código de Conduta: Contributor Covenant 2.1">
 </p>
 
@@ -71,7 +71,7 @@ flowchart LR
 
 ## Qualidade e testes
 
-- **118 testes automatizados offline** (2 testes ao vivo opcionais, pulados por padrão) cobrindo acesso por código, login com Google (OAuth 2.0 / PKCE, sessão, logout e erros), cache de estáticos, upload/visão, privacidade, fallback, cotas, limites, imagens, vídeos (CLōD/LTX 2.5, cota diária, validação de MP4, erros), histórias em cenas (continuação com o último quadro, escolha continuar/do zero, quadro inicial no payload, extração real do quadro com ffmpeg, migração do banco), conta CLōD própria por usuário (validação da chave sem consumir cota, uso em submit/consulta/download, cota `video_own` separada da do servidor, funcionamento sem `CLOD_API_KEY`, recusa sem fallback, chave nunca persistida em banco/log/resposta, cota grátis do dia esgotada na resposta real `402 insufficient_quota` com devolução da vaga e sem degradar o servidor, mensagens específicas de permissão/orçamento da chave) e suporte e roteamento.
+- **125 testes automatizados offline** (2 testes ao vivo opcionais, pulados por padrão) cobrindo acesso por código, login com Google (OAuth 2.0 / PKCE, sessão, logout e erros), cache de estáticos, upload/visão, privacidade, fallback, cotas, limites, imagens, vídeos (CLōD/LTX 2.5, cota diária, validação de MP4, erros), histórias em cenas (continuação com o último quadro, escolha continuar/do zero, quadro inicial no payload, extração real do quadro com ffmpeg, migração do banco), conta CLōD própria por usuário (validação da chave sem consumir cota, uso em submit/consulta/download, cota `video_own` separada da do servidor, funcionamento sem `CLOD_API_KEY`, recusa sem fallback, chave nunca persistida em banco/log/resposta, cota grátis do dia esgotada na resposta real `402 insufficient_quota` com devolução da vaga e sem degradar o servidor, mensagens específicas de permissão/orçamento da chave), PWA/app Android (manifest, ícones, Asset Links, página pública `/app`, download do APK com SHA-256, rotas públicas mesmo com login obrigatório) e suporte e roteamento.
 - Nenhum teste comum acessa a internet ou gasta cota; os provedores são substituídos por fakes em `tests/conftest.py`.
 - CI no GitHub Actions roda a suíte em Python 3.12 a cada push/PR.
 - Verificação ao vivo no Render: análise real de imagem com `gemini-3.5-flash-lite` (cores e formas corretas), follow-up mantendo a imagem no contexto, isolamento entre navegadores (404 para terceiros) e geração real de imagem via fallback.
@@ -133,6 +133,7 @@ jarvis-ai/
 ├── app/
 │   ├── main.py              # FastAPI: rotas, acesso, uploads, middleware, cabeçalhos, estáticos
 │   ├── config.py            # Configuração via .env (somente backend)
+│   ├── android_app.py       # App Android (TWA): metadados, Asset Links, página /app e dados do APK
 │   ├── db.py                # SQLite: conversas, mensagens, imagens, vídeos, uploads, uso, eventos, tickets
 │   ├── security.py          # Sessão assinada, cookies, limite de taxa, validações
 │   ├── schemas.py           # Validação dos corpos das requisições
@@ -151,10 +152,16 @@ jarvis-ai/
 │       └── email_service.py # Envio via SMTP
 ├── static/
 │   ├── index.html           # Interface (SPA)
+│   ├── app.html             # Página pública de download do app Android (/app)
+│   ├── privacidade.html     # Política de privacidade (/privacidade)
+│   ├── manifest.webmanifest # Manifest PWA/TWA do JARVIS
 │   ├── css/style.css        # Estilo ELITE responsivo
+│   ├── css/app.css          # Estilo da página de download do app
 │   ├── js/app.js            # Lógica da interface
+│   ├── js/app-page.js       # Copiar SHA-256 na página do app
 │   ├── fonts/               # Fontes locais (Syne, Manrope, JetBrains Mono)
-│   └── img/favicon.svg
+│   ├── img/                 # Favicon e ícones do app (192, 512, maskable, Apple)
+│   └── download/            # APK assinado do app Android servido em /download/android
 ├── docs/
 │   └── screenshots/         # Banner e capturas de tela usadas no README
 ├── .github/
@@ -497,6 +504,7 @@ Comportamento do endpoint `POST /api/support`:
 - **Arquivos gerados e uploads:** o nome vem de um UUID e o tipo é detectado pelos bytes reais (PNG/JPEG/WebP); o download usa apenas o nome de arquivo interno, sem caminhos fornecidos pelo usuário. Uploads de análise são privados por navegador e removidos após 3 dias.
 - **Documentação interativa desativada:** `/docs`, `/redoc` e `/openapi.json` retornam 404.
 - **Dados:** tudo fica em `data/jarvis.db`, `data/generated/` e `data/uploads/` no servidor; não há telemetria externa além das chamadas aos provedores de IA (incluindo as imagens anexadas enviadas ao provedor com visão), ao SMTP configurado e, quando nenhum outro provedor de imagem consegue gerar, ao Pollinations (`image.pollinations.ai`), que recebe apenas a descrição da imagem.
+- **Aplicativo Android (opcional):** o APK em `/download/android` é um *Trusted Web Activity* (TWA) gerado pelo Bubblewrap oficial (Google Chrome Labs) e assinado pelo JARVIS AI. Ele não tem servidor, telemetria ou coleta de dados próprios: apenas abre o site oficial em tela cheia dentro do Chrome, com as mesmas regras desta política e desta seção. O manifesto Android não declara nenhuma permissão perigosa ou de acesso ao aparelho (a única permissão é a interna `DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION`, do AndroidX); o microfone do ditado é usado pelo próprio Chrome, só quando a pessoa toca no botão do chat. O certificado público e o SHA-256 do APK ficam publicados em `/app` para conferência.
 
 ### Antes de publicar (recomendado)
 
@@ -626,6 +634,16 @@ sudo certbot --nginx -d seu-dominio.com
 - Com HTTPS, o microfone funciona no navegador e os cookies saem com `Secure` automaticamente.
 - Faça backup de `data/` (ou do volume) — é lá que ficam conversas, imagens e tickets.
 
+### Opção E — Aplicativo Android (TWA) no próprio site
+
+O JARVIS também pode ser instalado como app no Android. O APK oficial fica em `static/download/jarvis-ai-android.apk` e é servido publicamente em `GET /download/android`; a página pública `GET /app` (link **Baixar app Android** na tela de acesso, no ícone do topo e no menu lateral) mostra versão, tamanho, SHA-256, requisitos e instruções de instalação. O aplicativo é um **Trusted Web Activity (TWA)** gerado com o Bubblewrap oficial (`@bubblewrap/cli`): abre o próprio site em tela cheia dentro do Chrome, sem permissões perigosas (o manifesto só traz a permissão interna `DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION`, do AndroidX) e sem código nativo próprio.
+
+- Pacote `com.daniel.jarvisai` · versão `1.0.0` (código 1) · Android 7.0+ (minSdk 24) · target/compile API 36 · assinado com chave própria.
+- Rotas públicas (não passam pelo login Google): `/manifest.webmanifest`, `/.well-known/assetlinks.json`, `/app` e `/download/android`. O download envia `Content-Type: application/vnd.android.package-archive`, `Content-Disposition: attachment` e o cabeçalho `X-Checksum-SHA256`.
+- O `/.well-known/assetlinks.json` publica o pacote e a impressão digital SHA-256 do certificado de assinatura (a variável `ANDROID_ASSETLINKS_FINGERPRINTS`, com digitais separadas por vírgula, acrescenta outras); é isso que faz o Chrome abrir o site em tela cheia sem barra de endereço.
+- O `keystore.properties`, a chave privada de assinatura e o projeto Bubblewrap ficam **fora do repositório**. Guarde backup dos dois primeiros: toda atualização futura precisa da mesma chave para instalar por cima da versão anterior.
+- Para publicar uma nova versão: aumente `appVersion`/`appVersionCode` no `twa-manifest.json`, rode `bubblewrap build --skipPwaValidation` (com `BUBBLEWRAP_KEYSTORE_PASSWORD` e `BUBBLEWRAP_KEY_PASSWORD` no ambiente), copie `app-release-signed.apk` para `static/download/jarvis-ai-android.apk` e ajuste `ANDROID_APP_VERSION` em `app/android_app.py`.
+
 ### Checklist pós-publicação
 
 - [ ] `https://seu-endereco/api/health` responde `{"status":"ok",...}`.
@@ -691,6 +709,10 @@ Todas as respostas de erro seguem `{"error": {"code": "...", "message": "...", "
 | `GET /api/auth/google/callback` | Público (retorno do Google) | Troca o código pelo perfil, cria/atualiza a conta e define `jarvis_session` + `jarvis_client`; em erro redireciona para `/?auth_error=...`. |
 | `POST /api/auth/logout` | Público | Apaga a sessão e (se havia conta Google) gera um novo cliente anônimo. |
 | `GET /privacidade` | Público | Página HTML com a política de privacidade. |
+| `GET /app` | Público | Página de download do app Android com versão, tamanho, SHA-256 e instruções. |
+| `GET /manifest.webmanifest` | Público | Manifest PWA/TWA do JARVIS (`application/manifest+json`). |
+| `GET /.well-known/assetlinks.json` | Público | Digital Asset Links do app Android (pacote + digitais SHA-256 do certificado). |
+| `GET /download/android` | Público | Entrega o APK assinado (`application/vnd.android.package-archive`) com `X-Checksum-SHA256`; 404 `apk_not_found` se ausente. |
 | `GET /api/status` | Sessão | Provedores, serviços, limites, uso medido do dia. |
 | `GET /api/models` | Sessão | Modelos de chat e imagem disponíveis por provedor. |
 | `POST /api/chat` | Sessão | `{"message", "conversation_id"?, "provider"?, "model"?, "image_id"?}`. |
@@ -743,8 +765,9 @@ A documentação interativa (`/docs`, `/openapi.json`) fica desativada de propó
 - **Multi-provider routing** across Google Gemini, OpenAI, Groq, OpenRouter, DeepSeek and custom endpoints, with priority, single retry on transient errors, cooldowns and an explicit quota-exhausted message.
 - **Browser voice** using the Web Speech API for dictation and read-aloud, with no API cost.
 - **Google sign-in (OAuth 2.0 / OpenID Connect):** "Entrar com Google" button, authorization code flow with PKCE and signed state cookie, backend-only token exchange using the basic `openid email profile` scopes, a `users` table for automatic account creation, the app's own signed session cookie and a privacy policy at `/privacidade`. Can be required (`JARVIS_REQUIRE_GOOGLE_LOGIN=true`) or optional alongside open access / access code.
+- **Optional Android app (APK):** a signed Trusted Web Activity generated with the official Bubblewrap tool, published at `/app` and `/download/android` (package `com.daniel.jarvisai`, version 1.0.0, Android 7.0+, no dangerous permissions). It opens the live site full-screen in Chrome with the same account and history, updated automatically whenever the site is updated; Asset Links, PWA manifest, icons and the SHA-256 of the APK are served by the app itself.
 - **Security and limits:** signed `HttpOnly` cookies, Google sign-in, optional access code or public open access, per-minute and daily limits, concurrency caps, magic-byte upload validation, restrictive CSP and no secrets in the frontend or logs.
-- **Free-tier deployment:** Dockerfile + `render.yaml` blueprint, plus an offline pytest suite with 104 tests and GitHub Actions CI.
+- **Free-tier deployment:** Dockerfile + `render.yaml` blueprint, plus an offline pytest suite with 125 tests and GitHub Actions CI.
 
 **Live demo (free Render tier — may take 30–60 s to wake up):** https://jarvis-ai-q8vm.onrender.com
 
