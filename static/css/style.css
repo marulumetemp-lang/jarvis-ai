@@ -130,6 +130,13 @@ table { border-collapse: collapse; }
   color: #e4e4e9; background: rgba(255, 255, 255, 0.04); border-color: var(--line-2);
 }
 .btn-glass:hover:not(:disabled) { border-color: rgba(255, 255, 255, 0.3); background: rgba(255, 255, 255, 0.075); }
+.btn-google {
+  color: #1f1f23; background: #ffffff; border-color: rgba(255, 255, 255, 0.92);
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.35), inset 0 -1px 0 rgba(0, 0, 0, 0.1);
+}
+.btn-google:hover:not(:disabled) { transform: translateY(-1px); filter: brightness(0.96); color: #1f1f23; }
+.btn-google:active:not(:disabled) { transform: translateY(0) scale(0.985); }
+.btn .icon-google { width: 20px; height: 20px; stroke: none; }
 .btn-lg { height: 50px; padding: 0 26px; font-size: 0.92rem; }
 .btn-sm { height: 36px; padding: 0 14px; font-size: 0.78rem; }
 .btn-block { width: 100%; }
@@ -141,6 +148,30 @@ table { border-collapse: collapse; }
 }
 .icon-btn:hover { border-color: rgba(255, 42, 31, 0.45); color: #fff; background: rgba(225, 6, 0, 0.1); }
 .icon-btn:active { transform: scale(0.96); }
+
+.account-chip {
+  display: inline-flex; align-items: center; gap: 8px; height: 40px; max-width: 220px; padding: 0 13px 0 5px;
+  border-radius: 999px; border: 1px solid var(--line); background: rgba(255, 255, 255, 0.03);
+  color: #dcdce3; font-size: 0.78rem; font-weight: 600;
+  transition: border-color 0.2s, background 0.2s, color 0.2s;
+}
+.account-chip:hover { border-color: rgba(255, 42, 31, 0.45); background: rgba(225, 6, 0, 0.08); color: #fff; }
+.account-chip .account-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.account-avatar {
+  display: inline-grid; place-items: center; width: 30px; height: 30px; flex: none; border-radius: 50%;
+  background: linear-gradient(135deg, var(--red-bright), var(--red-deep));
+  color: #fff; font-family: var(--font-display); font-size: 0.72rem; font-weight: 700; letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+.account-avatar-lg { width: 42px; height: 42px; font-size: 0.9rem; }
+.account-chip:not(.is-account) .account-avatar { background: #ffffff; color: #1f1f23; font-family: var(--font-body); }
+.account-card {
+  display: flex; align-items: center; gap: 12px; padding: 12px; border-radius: 16px;
+  border: 1px solid var(--line-2); background: rgba(255, 255, 255, 0.03);
+}
+.account-card-info { display: flex; flex-direction: column; min-width: 0; }
+.account-card-info strong { font-size: 0.88rem; color: #f3f3f6; overflow-wrap: anywhere; }
+.account-card-info span { font-size: 0.74rem; color: var(--muted); overflow-wrap: anywhere; }
 
 .field-label {
   display: block; margin-top: 8px;
@@ -765,9 +796,18 @@ table { border-collapse: collapse; }
 .gate-card h2 { margin-top: 4px; font-family: var(--font-display); font-size: 1.5rem; color: var(--white); }
 .gate-card p { max-width: 330px; font-size: 0.87rem; line-height: 1.62; color: var(--muted); }
 .gate-card form { display: flex; flex-direction: column; gap: 12px; width: 100%; margin-top: 8px; }
-.gate-card .support-alert { margin-top: 0; text-align: left; }
+.gate-card .support-alert { margin-top: 0; text-align: left; width: 100%; }
+.gate-google { display: flex; flex-direction: column; gap: 9px; width: 100%; margin-top: 4px; }
+.gate-google[hidden] { display: none !important; }
+.gate-google-note { max-width: 320px !important; margin: 0 auto; font-size: 0.75rem !important; line-height: 1.55 !important; color: var(--muted-2) !important; }
+.gate-divider {
+  display: flex; align-items: center; gap: 12px; width: 100%; margin: 4px 0 0;
+  font-family: var(--font-mono); font-size: 0.6rem; letter-spacing: 0.12em; text-transform: uppercase; color: var(--muted-2);
+}
+.gate-divider::before, .gate-divider::after { content: ''; flex: 1; height: 1px; background: var(--line); }
 .input-code { height: 50px; text-align: center; font-family: var(--font-mono); letter-spacing: 0.14em; font-size: 0.95rem; }
 .gate-foot { margin-top: 8px; font-family: var(--font-mono); font-size: 0.6rem; letter-spacing: 0.14em; text-transform: uppercase; color: var(--muted-2) !important; }
+.gate-foot a { text-decoration: underline; text-underline-offset: 2px; }
 
 /* ============================================================
    TOASTS / NOSCRIPT
@@ -814,6 +854,42 @@ table { border-collapse: collapse; }
 }
 
 /* ============================================================
+   PÁGINA DE PRIVACIDADE
+   ============================================================ */
+.legal-body {
+  min-height: 100dvh; background:
+    radial-gradient(900px 520px at 12% -8%, rgba(225, 6, 0, 0.16), transparent 60%),
+    radial-gradient(700px 420px at 100% 0%, rgba(255, 42, 31, 0.08), transparent 55%),
+    var(--bg);
+}
+.legal-page {
+  width: min(780px, 100% - 32px); margin: 0 auto; padding: 54px 0 64px;
+  display: flex; flex-direction: column; gap: 18px;
+}
+.legal-head { display: flex; flex-direction: column; gap: 10px; margin-bottom: 8px; }
+.legal-head h1 { font-family: var(--font-display); font-size: clamp(1.8rem, 4vw, 2.5rem); line-height: 1.1; color: var(--white); }
+.legal-lead { color: var(--muted); font-size: 0.95rem; line-height: 1.65; max-width: 640px; }
+.legal-section {
+  padding: 20px 22px; border-radius: 20px; border: 1px solid var(--line);
+  background: linear-gradient(180deg, rgba(20, 20, 24, 0.92), rgba(11, 11, 14, 0.92));
+  display: flex; flex-direction: column; gap: 10px;
+}
+.legal-section h2 { font-family: var(--font-display); font-size: 1.06rem; color: #f4f4f6; }
+.legal-section p, .legal-section li { color: #c9c9d2; font-size: 0.9rem; line-height: 1.7; }
+.legal-section ul { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 4px; }
+.legal-section a { color: var(--red-soft); text-decoration: underline; text-underline-offset: 2px; overflow-wrap: anywhere; }
+.legal-section code {
+  font-family: var(--font-mono); font-size: 0.8em; padding: 1px 6px; border-radius: 6px;
+  background: rgba(255, 255, 255, 0.07); color: #f1f1f4;
+}
+.legal-foot {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px;
+  margin-top: 10px; font-family: var(--font-mono); font-size: 0.62rem; letter-spacing: 0.12em;
+  text-transform: uppercase; color: var(--muted-2);
+}
+.legal-foot .btn { text-transform: none; letter-spacing: 0; font-family: var(--font-body); text-decoration: none; }
+
+/* ============================================================
    RESPONSIVO
    ============================================================ */
 @media (max-width: 1120px) {
@@ -840,6 +916,8 @@ table { border-collapse: collapse; }
   .status-pill span { overflow: hidden; text-overflow: ellipsis; }
   .topbar-actions { gap: 7px; }
   .topbar .icon-btn { width: 38px; height: 38px; }
+  .account-chip { padding: 0 5px; max-width: 46px; gap: 0; }
+  .account-chip .account-name { display: none; }
   .welcome { padding-top: 6px; }
   .welcome-title { font-size: clamp(2.7rem, 15vw, 4rem); }
   .welcome-text { font-size: 0.93rem; }

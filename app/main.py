@@ -11,7 +11,7 @@ from typing import Any
 
 from fastapi import Depends, FastAPI, Request, Response
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
@@ -28,8 +28,10 @@ from .security import (
     SlidingWindowLimiter,
     access_state,
     client_id_from_cookie,
+    google_user_id_from_session,
     is_https,
     is_valid_email,
+    make_google_session_token,
     make_session_token,
     new_client_id,
     normalize_text,
@@ -43,6 +45,17 @@ from .services.chat import (
     message_to_public,
 )
 from .services.email_service import send_support_email
+from .services.google_oauth import (
+    OAUTH_STATE_COOKIE,
+    OAUTH_STATE_COOKIE_PATH,
+    OAUTH_STATE_TTL_SECONDS,
+    GoogleOAuthError,
+    build_authorization_url,
+    exchange_code_for_userinfo,
+    make_oauth_state,
+    make_pkce_pair,
+    read_oauth_state,
+)
 from .services.images import handle_image, image_to_public, resolve_image_path
 from .services.uploads import resolve_upload_path, save_upload
 
@@ -139,7 +152,13 @@ def create_app(settings: Settings | None = None, providers: list | None = None) 
         request.state.client_id = client_id
 
         response = await call_next(request)
-        if new_cookie:
+        # Endpoints de login/logout podem definir o próprio cookie de cliente (conta Google);
+        # nesse caso o middleware não sobrescreve com um cliente anônimo novo.
+        endpoint_set_client_cookie = any(
+            name.lower() == b"set-cookie" and value.lower().startswith(CLIENT_COOKIE.encode("ascii") + b"=")
+            for name, value in response.raw_headers
+        )
+        if new_cookie and not endpoint_set_client_cookie:
             response.set_cookie(
                 CLIENT_COOKIE, new_cookie, max_age=365 * 24 * 3600, path="/",
                 httponly=True, samesite="lax", secure=is_https(request),
@@ -197,8 +216,16 @@ def create_app(settings: Settings | None = None, providers: list | None = None) 
             "local_mode": bool(state["local_mode"]),
             "open_access": bool(state.get("open_access")),
             "owner": settings.owner_name,
+            "google_login": bool(settings.google_configured),
+            "google_login_required": bool(settings.google_login_required),
+            "account": state.get("account"),
         }
-        if not state["required"] and not state["authenticated"]:
+        if settings.google_login_required and not settings.google_configured:
+            payload["message"] = (
+                "O login com Google ainda não está configurado neste servidor. "
+                "O proprietário precisa definir GOOGLE_CLIENT_ID e GOOGLE_CLIENT_SECRET."
+            )
+        elif not state["required"] and not state["authenticated"]:
             payload["message"] = (
                 "O acesso público ainda não foi liberado. O proprietário precisa definir "
                 "JARVIS_ACCESS_CODE ou JARVIS_OPEN_ACCESS=true no servidor."
@@ -220,7 +247,7 @@ def create_app(settings: Settings | None = None, providers: list | None = None) 
         if not allowed:
             secs = max(1, math.ceil(retry_after))
             raise AppError(429, "too_many_attempts", f"Muitas tentativas de acesso. Aguarde {secs} segundo(s) e tente novamente.", retry_after=retry_after)
-        if settings.open_access or not settings.access_code:
+        if settings.google_login_required or settings.open_access or not settings.access_code:
             raise AppError(400, "access_not_required", "Este servidor não exige código de acesso.")
         candidate = body.code.strip().encode("utf-8")
         if not hmac.compare_digest(candidate, settings.access_code.encode("utf-8")):
@@ -238,11 +265,102 @@ def create_app(settings: Settings | None = None, providers: list | None = None) 
 
     @app.post("/api/auth/logout")
     async def auth_logout(request: Request, response: Response):
+        had_google_session = google_user_id_from_session(request.cookies.get(SESSION_COOKIE), settings.secret_key) is not None
         response.delete_cookie(SESSION_COOKIE, path="/", httponly=True, samesite="lax", secure=is_https(request))
+        if had_google_session or settings.google_login_required:
+            # Novo cliente anônimo: evita que o próximo visitante deste navegador veja os dados da conta.
+            fresh_client = new_client_id()
+            response.set_cookie(
+                CLIENT_COOKIE, sign_token(f"client:{fresh_client}", settings.secret_key),
+                max_age=365 * 24 * 3600, path="/", httponly=True, samesite="lax", secure=is_https(request),
+            )
         payload = _auth_payload(request)
-        if not settings.open_access:
+        if not settings.open_access or settings.google_login_required:
             payload["authenticated"] = False
+        if had_google_session or settings.google_login_required:
+            payload["account"] = None
         return payload
+
+    # ------------------------------------------------------------------ login com Google (OAuth 2.0)
+    def _google_redirect_uri(request: Request) -> str:
+        if settings.google_redirect_uri:
+            return settings.google_redirect_uri
+        return str(request.base_url).rstrip("/") + "/api/auth/google/callback"
+
+    def _auth_error_redirect(request: Request, error_code: str) -> RedirectResponse:
+        response = RedirectResponse(url=f"/?auth_error={error_code}", status_code=302)
+        response.delete_cookie(
+            OAUTH_STATE_COOKIE, path=OAUTH_STATE_COOKIE_PATH, httponly=True, samesite="lax", secure=is_https(request)
+        )
+        return response
+
+    @app.get("/api/auth/google/start")
+    async def google_login_start(request: Request):
+        if not settings.google_configured:
+            raise AppError(
+                503, "google_not_configured",
+                "O login com Google não está configurado neste servidor. "
+                "O proprietário precisa definir GOOGLE_CLIENT_ID e GOOGLE_CLIENT_SECRET.",
+            )
+        ip = request.client.host if request.client else "unknown"
+        allowed, retry_after = limiter.allow(f"login:{ip}", settings.login_rate_limit_per_10min, 600.0)
+        if not allowed:
+            secs = max(1, math.ceil(retry_after))
+            raise AppError(
+                429, "too_many_attempts",
+                f"Muitas tentativas de acesso. Aguarde {secs} segundo(s) e tente novamente.",
+                retry_after=retry_after,
+            )
+        redirect_uri = _google_redirect_uri(request)
+        verifier, challenge = make_pkce_pair()
+        state, cookie_value = make_oauth_state(settings.secret_key, redirect_uri, verifier)
+        target = build_authorization_url(settings.google_client_id, redirect_uri, state, challenge)
+        response = RedirectResponse(url=target, status_code=302)
+        response.set_cookie(
+            OAUTH_STATE_COOKIE, cookie_value, max_age=OAUTH_STATE_TTL_SECONDS, path=OAUTH_STATE_COOKIE_PATH,
+            httponly=True, samesite="lax", secure=is_https(request),
+        )
+        response.headers["Cache-Control"] = "no-store"
+        return response
+
+    @app.get("/api/auth/google/callback")
+    async def google_login_callback(request: Request, code: str = "", state: str = "", error: str = ""):
+        if not settings.google_configured:
+            return _auth_error_redirect(request, "google_not_configured")
+        if error:
+            return _auth_error_redirect(request, "access_denied" if error == "access_denied" else "google_error")
+        saved = read_oauth_state(request.cookies.get(OAUTH_STATE_COOKIE), settings.secret_key)
+        if not saved or not state or not hmac.compare_digest(saved["n"], state) or not code:
+            return _auth_error_redirect(request, "invalid_state")
+        try:
+            profile = await exchange_code_for_userinfo(
+                client_id=settings.google_client_id, client_secret=settings.google_client_secret,
+                redirect_uri=saved["r"], code=code, code_verifier=saved["v"],
+            )
+        except GoogleOAuthError:
+            db.log_event(provider="google", task="auth", model=None, level="warning", code="google_login_failed",
+                         message="Falha ao concluir o login com o Google.")
+            return _auth_error_redirect(request, "google_error")
+        user = db.upsert_google_user(
+            google_sub=profile["sub"], email=profile["email"], name=profile["name"], picture=profile["picture"]
+        )
+        session_token = make_google_session_token(user["id"], settings.session_ttl_seconds, settings.secret_key)
+        client_token = sign_token(f"client:{user['client_id']}", settings.secret_key)
+        response = RedirectResponse(url="/", status_code=302)
+        response.set_cookie(
+            SESSION_COOKIE, session_token, max_age=settings.session_ttl_seconds, path="/",
+            httponly=True, samesite="lax", secure=is_https(request),
+        )
+        response.set_cookie(
+            CLIENT_COOKIE, client_token, max_age=365 * 24 * 3600, path="/",
+            httponly=True, samesite="lax", secure=is_https(request),
+        )
+        response.delete_cookie(
+            OAUTH_STATE_COOKIE, path=OAUTH_STATE_COOKIE_PATH, httponly=True, samesite="lax", secure=is_https(request)
+        )
+        db.log_event(provider="google", task="auth", model=None, level="info", code="google_login",
+                     message="Login com o Google concluído.")
+        return response
 
     # ------------------------------------------------------------------ status / modelos
     @app.get("/api/status", dependencies=[Depends(require_access)])
@@ -257,6 +375,9 @@ def create_app(settings: Settings | None = None, providers: list | None = None) 
             "access": {
                 "required": bool(state["required"]), "authenticated": bool(state["authenticated"]),
                 "local_mode": bool(state["local_mode"]), "open_access": bool(state.get("open_access")),
+                "google_login": bool(settings.google_configured),
+                "google_login_required": bool(settings.google_login_required),
+                "account": state.get("account"),
             },
             "providers": router.providers_status(),
             "services": {"chat": router.task_status("chat"), "image": router.task_status("image")},
@@ -514,5 +635,11 @@ def create_app(settings: Settings | None = None, providers: list | None = None) 
     @app.get("/", include_in_schema=False)
     async def index():
         return FileResponse(STATIC_DIR / "index.html", media_type="text/html", headers={"Cache-Control": "no-cache"})
+
+    @app.get("/privacidade", include_in_schema=False)
+    async def privacy():
+        return FileResponse(
+            STATIC_DIR / "privacidade.html", media_type="text/html", headers={"Cache-Control": "no-cache"}
+        )
 
     return app

@@ -28,6 +28,12 @@
   const ACCEPTED_IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/webp'];
   const DEFAULT_VISION_PROMPT = 'Analise a imagem e descreva o que você vê.';
   const SUPPORT_ISSUES_URL = 'https://github.com/marulumetemp-lang/jarvis-ai/issues/new/choose';
+  const AUTH_ERROR_MESSAGES = {
+    access_denied: 'Você cancelou o login com o Google. Tente novamente quando quiser.',
+    invalid_state: 'O tempo para entrar com o Google expirou. Tente novamente.',
+    google_error: 'Não foi possível concluir o login com o Google. Tente novamente.',
+    google_not_configured: 'O login com Google ainda não está configurado neste servidor.',
+  };
 
   const store = {
     get(key, fallback = null) {
@@ -38,7 +44,10 @@
   };
 
   const state = {
-    auth: { required: false, authenticated: false, local_mode: false, open_access: false },
+    auth: {
+      required: false, authenticated: false, local_mode: false, open_access: false,
+      google_login: false, google_login_required: false, account: null,
+    },
     entered: false,
     status: null,
     models: { chat: [], image: [], primary: null },
@@ -301,13 +310,56 @@
       .trim();
   }
 
+  // ------------------------------------------------------------------ Autenticação (Google / código)
+  function normalizeAccount(account) {
+    if (!account || typeof account !== 'object' || !account.email) return null;
+    return { name: String(account.name || ''), email: String(account.email) };
+  }
+
+  function authFromPayload(data) {
+    const src = data && typeof data === 'object' ? data : {};
+    return {
+      required: !!src.required,
+      authenticated: !!src.authenticated,
+      local_mode: !!src.local_mode,
+      open_access: !!src.open_access,
+      google_login: !!(src.google_login || src.google_configured),
+      google_login_required: !!src.google_login_required,
+      account: normalizeAccount(src.account),
+    };
+  }
+
+  function accountInitials(account) {
+    const source = (account && (account.name || account.email)) || 'G';
+    const parts = String(source).trim().split(/[\s.@_-]+/).filter(Boolean);
+    const letters = parts.slice(0, 2).map((p) => p.charAt(0)).join('') || 'G';
+    return letters.toUpperCase();
+  }
+
+  function takeAuthErrorFromUrl() {
+    try {
+      const url = new URL(window.location.href);
+      const code = url.searchParams.get('auth_error');
+      if (!code) return '';
+      url.searchParams.delete('auth_error');
+      const clean = url.pathname + (url.search ? url.search : '') + (url.hash || '');
+      window.history.replaceState({}, '', clean);
+      return code;
+    } catch (_) { return ''; }
+  }
+
   // ------------------------------------------------------------------ API
   function handleUnauthorized() {
     if (!state.auth.required) return;
     state.auth.authenticated = false;
+    state.auth.account = null;
     stopSpeaking();
     stopListening(true);
-    showGate({ message: 'Sua sessão expirou. Informe o código de acesso novamente.' });
+    showGate({
+      message: state.auth.google_login_required
+        ? 'Sua sessão expirou. Entre novamente com o Google para continuar.'
+        : 'Sua sessão expirou. Informe o código de acesso novamente.',
+    });
   }
 
   async function api(path, { method = 'GET', body = null, timeout = 30000, signal = null } = {}) {
@@ -399,16 +451,30 @@
     const gate = $('#gate');
     const form = $('#gateForm');
     const alert = $('#gateAlert');
+    const googleBox = $('#gateGoogle');
+    const divider = $('#gateDivider');
+    const eyebrow = $('#gateEyebrow');
     if (!gate) return;
     gate.hidden = false;
-    if (title) $('#gateTitle').textContent = title;
-    if (text) $('#gateText').textContent = text;
+    const googleMode = !!state.auth.google_login_required;
+    const googleConfigured = !!state.auth.google_login;
     if (locked) {
+      if (title) $('#gateTitle').textContent = title;
+      if (text) $('#gateText').textContent = text;
+      if (googleBox) googleBox.hidden = true;
+      if (divider) divider.hidden = true;
       form.hidden = true;
       alert.hidden = true;
       return;
     }
-    form.hidden = false;
+    if (eyebrow) eyebrow.textContent = googleMode ? 'Acesso com Google' : 'Acesso restrito';
+    $('#gateTitle').textContent = title || (googleMode ? 'Entre com sua conta do Google' : 'Entre com o código de acesso');
+    $('#gateText').textContent = text || (googleMode
+      ? 'Use sua conta do Google para entrar ou criar sua conta no JARVIS AI. É grátis e leva só alguns segundos.'
+      : 'Este assistente é protegido. Informe o código definido pelo proprietário para continuar.');
+    if (googleBox) googleBox.hidden = !googleConfigured;
+    if (divider) divider.hidden = !(googleConfigured && !googleMode);
+    form.hidden = googleMode;
     if (message) {
       alert.textContent = message;
       alert.className = 'support-alert';
@@ -416,7 +482,9 @@
     } else {
       alert.hidden = true;
     }
-    window.setTimeout(() => { try { $('#gateCode').focus(); } catch (_) { /* ignorar */ } }, 80);
+    if (!googleMode) {
+      window.setTimeout(() => { try { $('#gateCode').focus(); } catch (_) { /* ignorar */ } }, 80);
+    }
   }
 
   function hideGate() {
@@ -453,10 +521,8 @@
     setButtonLoading(btn, label, true, 'Verificando…');
     try {
       const res = await api('/api/auth/login', { method: 'POST', body: { code }, timeout: 20000 });
-      state.auth = {
-        required: !!res.required, authenticated: true,
-        local_mode: !!res.local_mode, open_access: !!res.open_access,
-      };
+      state.auth = authFromPayload(res);
+      state.auth.authenticated = true;
       input.value = '';
       await enterApp(true);
     } catch (err) {
@@ -486,8 +552,8 @@
   }
 
   async function logout() {
-    try { await api('/api/auth/logout', { method: 'POST', timeout: 15000 }); } catch (_) { /* ignorar */ }
-    state.auth.authenticated = false;
+    let res = null;
+    try { res = await api('/api/auth/logout', { method: 'POST', timeout: 15000 }); } catch (_) { /* ignorar */ }
     stopSpeaking();
     stopListening(true);
     stopStatusPolling();
@@ -505,6 +571,16 @@
     renderConversations();
     renderGallery();
     newChat(false);
+    if (res) state.auth = authFromPayload(res);
+    if (state.auth.authenticated) {
+      // Acesso público continua valendo: recomeça como visitante anônimo (novo cookie de cliente).
+      state.entered = false;
+      await enterApp(true);
+      return;
+    }
+    state.auth.authenticated = false;
+    state.auth.account = null;
+    renderAuthUI();
     showGate({ message: 'Você saiu deste dispositivo.' });
   }
 
@@ -529,12 +605,10 @@
       const data = await api('/api/status', { timeout: 20000 });
       state.status = data;
       if (data.access) {
-        state.auth = {
-          required: !!data.access.required, authenticated: !!data.access.authenticated,
-          local_mode: !!data.access.local_mode, open_access: !!data.access.open_access,
-        };
+        state.auth = authFromPayload(data.access);
       }
       renderServiceUI();
+      renderAuthUI();
       renderSettingsDynamic();
     } finally {
       statusRequestInFlight = false;
@@ -751,11 +825,57 @@
     if (scrim) scrim.hidden = true;
   }
 
+  function renderAuthUI() {
+    const account = state.auth.account;
+    const logged = !!(account && account.email);
+    const googleConfigured = !!state.auth.google_login;
+    const chip = $('#accountBtn');
+    if (chip) {
+      const onGate = state.auth.required && !state.auth.authenticated;
+      chip.hidden = onGate || !(logged || googleConfigured);
+      chip.classList.toggle('is-account', logged);
+      chip.title = logged ? ('Conta: ' + account.email) : 'Entrar com Google';
+      const avatar = $('#accountAvatar');
+      const nameEl = $('#accountName');
+      if (avatar) avatar.textContent = logged ? accountInitials(account) : 'G';
+      if (nameEl) nameEl.textContent = logged ? (account.name || account.email) : 'Entrar com Google';
+    }
+    const card = $('#accountCard');
+    if (card) card.hidden = !logged;
+    if (logged) {
+      const cardAvatar = $('#accountCardAvatar');
+      const cardName = $('#accountCardName');
+      const cardEmail = $('#accountCardEmail');
+      if (cardAvatar) cardAvatar.textContent = accountInitials(account);
+      if (cardName) cardName.textContent = account.name || 'Conta Google';
+      if (cardEmail) cardEmail.textContent = account.email;
+    }
+    const settingsGoogle = $('#settingsGoogleLogin');
+    if (settingsGoogle) settingsGoogle.hidden = !(googleConfigured && !logged);
+    const help = $('#accessHelp');
+    if (help) {
+      if (logged) {
+        help.textContent = 'Você entrou com sua conta do Google. Suas conversas, imagens e limites ficam vinculados a esta conta no servidor; ao sair, o histórico desta conta não fica visível neste navegador. As chaves de API ficam somente no servidor, em variáveis de ambiente (.env), e nunca são enviadas ao navegador.';
+      } else if (state.auth.google_login_required) {
+        help.textContent = 'É necessário entrar com uma conta do Google para usar o JARVIS AI. As chaves de API ficam somente no servidor, em variáveis de ambiente (.env), e nunca são enviadas ao navegador.';
+      } else if (state.auth.open_access) {
+        help.textContent = 'Acesso livre: qualquer pessoa pode usar o JARVIS AI sem código de acesso, dentro dos limites diários do servidor. Você pode entrar com o Google para manter sua conta e seu histórico. As chaves de API ficam somente no servidor, em variáveis de ambiente (.env), e nunca são enviadas ao navegador.';
+      } else {
+        help.textContent = 'Acesso protegido por código ou conta do Google. As chaves de API ficam somente no servidor, em variáveis de ambiente (.env), e nunca são enviadas ao navegador.';
+      }
+    }
+    const logoutBtn = $('#logoutBtn');
+    if (logoutBtn) {
+      logoutBtn.hidden = !(logged || (state.auth.required && state.auth.authenticated));
+      const label = logoutBtn.querySelector('span');
+      if (label) label.textContent = logged ? 'Sair da conta Google neste dispositivo' : 'Sair deste dispositivo';
+    }
+  }
+
   function renderSettingsDynamic() {
     renderUsage();
     renderProviders();
-    const logoutBtn = $('#logoutBtn');
-    if (logoutBtn) logoutBtn.hidden = !(state.auth.required && state.auth.authenticated);
+    renderAuthUI();
     renderVoiceSupportNote();
   }
 
@@ -2279,6 +2399,14 @@
     const logoutBtn = $('#logoutBtn');
     if (logoutBtn) logoutBtn.addEventListener('click', logout);
 
+    const accountBtn = $('#accountBtn');
+    if (accountBtn) {
+      accountBtn.addEventListener('click', () => {
+        if (state.auth.account && state.auth.account.email) { openSettings(); return; }
+        if (state.auth.google_login) window.location.href = '/api/auth/google/start';
+      });
+    }
+
     const imageForm = $('#imageForm');
     if (imageForm) imageForm.addEventListener('submit', submitImage);
     const imagePrompt = $('#imagePrompt');
@@ -2334,12 +2462,18 @@
     updateImageCounter();
     try {
       const auth = await api('/api/auth/status', { timeout: 15000 });
-      state.auth = {
-        required: !!auth.required, authenticated: !!auth.authenticated,
-        local_mode: !!auth.local_mode, open_access: !!auth.open_access,
-      };
+      state.auth = authFromPayload(auth);
+      const authError = takeAuthErrorFromUrl();
       if (auth.required && !auth.authenticated) {
-        showGate();
+        if (auth.google_login_required && !auth.google_login) {
+          showGate({
+            locked: true,
+            title: 'Login com Google indisponível',
+            text: auth.message || 'O login com Google ainda não está configurado neste servidor.',
+          });
+          return;
+        }
+        showGate({ message: authError ? (AUTH_ERROR_MESSAGES[authError] || AUTH_ERROR_MESSAGES.google_error) : '' });
         return;
       }
       if (!auth.authenticated) {
@@ -2349,6 +2483,9 @@
           text: auth.message || 'O proprietário precisa definir JARVIS_ACCESS_CODE ou JARVIS_OPEN_ACCESS=true no servidor para liberar o acesso externo.',
         });
         return;
+      }
+      if (authError) {
+        toast(AUTH_ERROR_MESSAGES[authError] || AUTH_ERROR_MESSAGES.google_error, 'err', 5000);
       }
       await enterApp(true);
     } catch (err) {

@@ -111,6 +111,18 @@ CREATE TABLE IF NOT EXISTS support_tickets (
     email_error TEXT,
     created_at REAL NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS users (
+    id TEXT PRIMARY KEY,
+    google_sub TEXT NOT NULL UNIQUE,
+    email TEXT,
+    name TEXT,
+    picture TEXT,
+    client_id TEXT NOT NULL UNIQUE,
+    created_at REAL NOT NULL,
+    last_login_at REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_users_email ON users(email);
 """
 
 
@@ -490,3 +502,38 @@ class Database:
         with closing(self._connect()) as conn:
             row = conn.execute("SELECT * FROM support_tickets WHERE id = ?", (ticket_id,)).fetchone()
         return _row_to_dict(row)
+
+    # ------------------------------------------------------------------ contas (login com Google)
+    def upsert_google_user(self, *, google_sub: str, email: str, name: str, picture: str) -> dict[str, Any]:
+        """Cria a conta na primeira entrada com o Google ou atualiza os dados básicos do perfil."""
+        now = time.time()
+        with closing(self._connect()) as conn, conn:
+            row = conn.execute("SELECT * FROM users WHERE google_sub = ?", (google_sub,)).fetchone()
+            if row is None:
+                user_id = uuid.uuid4().hex
+                client_id = uuid.uuid4().hex
+                conn.execute(
+                    """
+                    INSERT INTO users (id, google_sub, email, name, picture, client_id, created_at, last_login_at)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (user_id, google_sub, email, name, picture, client_id, now, now),
+                )
+            else:
+                user_id = row["id"]
+                conn.execute(
+                    "UPDATE users SET email = ?, name = ?, picture = ?, last_login_at = ? WHERE id = ?",
+                    (email, name, picture, now, user_id),
+                )
+            updated = conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
+        return dict(updated)
+
+    def get_user(self, user_id: str) -> dict[str, Any] | None:
+        with closing(self._connect()) as conn:
+            row = conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
+        return _row_to_dict(row)
+
+    def count_users(self) -> int:
+        with closing(self._connect()) as conn:
+            row = conn.execute("SELECT COUNT(*) AS n FROM users").fetchone()
+        return int(row["n"])

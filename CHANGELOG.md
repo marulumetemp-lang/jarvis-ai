@@ -4,9 +4,19 @@ Todas as mudanças relevantes deste projeto são registradas aqui. O formato seg
 
 ## [Não lançado]
 
+### Adicionado
+
+- **Login e criação de conta com o Google (OAuth 2.0 / OpenID Connect, gratuito):** botão "Entrar com Google" na tela de acesso e no painel de configurações, fluxo *authorization code* com PKCE (S256) e cookie de estado assinado, troca de código e leitura do perfil (`openid email profile`) somente no backend, tabela `users` no SQLite (identificador da conta Google, nome, e-mail, foto, cliente estável e datas), sessão própria `jarvis_session` assinada (14 dias, `HttpOnly`/`SameSite=Lax`/`Secure` em HTTPS), vínculo do cookie `jarvis_client` à conta para manter conversas, imagens e limites, chip da conta no topo com e-mail e botão "Sair" no painel, e mensagens claras para erros do OAuth (`/?auth_error=...`).
+- **Modo de acesso `JARVIS_REQUIRE_GOOGLE_LOGIN`:** quando `true`, todas as rotas `/api/*` exigem uma conta Google existente; tem prioridade sobre `JARVIS_OPEN_ACCESS` e `JARVIS_ACCESS_CODE`. Sem credenciais configuradas, o servidor bloqueia com `503 google_not_configured` em vez de liberar acesso. O login com Google também funciona como opção nos modos de acesso público e por código.
+- **Página `/privacidade`:** política de privacidade em português explicando o login com Google, cookies essenciais, dados guardados, compartilhamento com provedores de IA, retenção e direitos; links no rodapé da tela de acesso, no painel de configurações e no FAQ.
+- **Configuração e documentação:** variáveis `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REDIRECT_URI` e `JARVIS_REQUIRE_GOOGLE_LOGIN` no `.env.example`, `render.yaml`, README (tabela de variáveis, segurança, publicação, checklist, erros comuns e API) e FAQ.
+- **Testes:** 12 novos testes offline (total de 75) para o fluxo OAuth com troca de código simulada, PKCE/state, callbacks de erro, modos de acesso, sessão/logout, bloqueio sem credenciais, limite de tentativas, página de privacidade, parsing de variáveis e banco.
+
 ### Alterado
 
 - **Formulário de suporte sem SMTP:** a resposta da API não expõe mais nomes de variáveis técnicas ao visitante; a interface informa que o envio automático de e-mail não está ativo e oferece um link para abrir uma issue no GitHub (canal público de suporte).
+- **Logout e isolamento:** ao sair de uma conta Google, a sessão é apagada e um novo cookie `jarvis_client` anônimo é gerado, evitando que outra pessoa no mesmo navegador veja os dados da conta.
+- **FAQ e textos de acesso:** o FAQ explica o login com Google e a página inicial descreve o acesso por conta Google.
 
 ## [1.0.0] - 2027-01-01
 

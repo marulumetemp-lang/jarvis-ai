@@ -38,9 +38,20 @@ services:
         value: "*"
       - key: JARVIS_SECRET_KEY
         generateValue: true
-      # Acesso público livre, sem código/senha (todo mundo pode usar o site).
+      # Acesso público livre (true) ou login com conta Google obrigatório (JARVIS_REQUIRE_GOOGLE_LOGIN=true).
+      # O login com Google tem prioridade quando as duas variáveis estiverem ativas.
       - key: JARVIS_OPEN_ACCESS
+        value: "false"
+      - key: JARVIS_REQUIRE_GOOGLE_LOGIN
         value: "true"
+      # Credenciais do cliente OAuth 2.0 (Aplicativo da Web) do Google Cloud — preencha no painel do Render.
+      - key: GOOGLE_CLIENT_ID
+        sync: false
+      - key: GOOGLE_CLIENT_SECRET
+        sync: false
+      # URI de retorno cadastrada no Google Cloud (ajuste para o domínio do seu serviço).
+      - key: GOOGLE_REDIRECT_URI
+        sync: false
       - key: GEMINI_API_KEY
         sync: false
       - key: GEMINI_MODEL

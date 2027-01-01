@@ -91,6 +91,25 @@ def client_id_from_cookie(token: str | None, secret: str) -> str | None:
     return cid if re.fullmatch(r"[a-f0-9]{32}", cid) else None
 
 
+def make_google_session_token(user_id: str, ttl_seconds: int, secret: str) -> str:
+    return sign_token(f"google:{user_id}:{int(time.time()) + int(ttl_seconds)}", secret)
+
+
+def google_user_id_from_session(token: str | None, secret: str) -> str | None:
+    """Devolve o ID da conta Google da sessão (ou None se ausente, inválida, expirada ou de outro tipo)."""
+    value = verify_token(token, secret)
+    if not value or not value.startswith("google:"):
+        return None
+    parts = value.split(":")
+    if len(parts) != 3 or not re.fullmatch(r"[a-f0-9]{32}", parts[1]):
+        return None
+    try:
+        expires = int(parts[2])
+    except ValueError:
+        return None
+    return parts[1] if expires > time.time() else None
+
+
 # ------------------------------------------------------------------ gate de acesso
 
 
@@ -110,21 +129,60 @@ def is_direct_local_request(request: Request) -> bool:
     return True
 
 
+def _account_from_request(request: Request) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
+    """Devolve (usuário_google, conta_pública) a partir do cookie de sessão, se a conta ainda existir."""
+    settings = request.app.state.settings
+    db = getattr(request.app.state, "db", None)
+    user_id = google_user_id_from_session(request.cookies.get(SESSION_COOKIE), settings.secret_key)
+    if not user_id or db is None:
+        return None, None
+    user = db.get_user(user_id)
+    if not user:
+        return None, None
+    return user, {"name": user.get("name") or "", "email": user.get("email") or ""}
+
+
 def access_state(request: Request) -> dict[str, Any]:
     settings = request.app.state.settings
+    google_user, account = _account_from_request(request)
+    google_login = bool(settings.google_configured)
+    if settings.google_login_required:
+        # Login com Google obrigatório: vale apenas uma sessão de conta Google existente.
+        return {
+            "required": True, "authenticated": google_user is not None, "local_mode": False,
+            "open_access": False, "google_login": google_login, "account": account,
+        }
     if settings.open_access:
         # Acesso público livre: qualquer visitante entra sem código de acesso.
-        return {"required": False, "authenticated": True, "local_mode": False, "open_access": True}
+        return {
+            "required": False, "authenticated": True, "local_mode": False,
+            "open_access": True, "google_login": google_login, "account": account,
+        }
     if not settings.access_code:
-        return {"required": False, "authenticated": is_direct_local_request(request), "local_mode": True, "open_access": False}
+        return {
+            "required": False, "authenticated": is_direct_local_request(request), "local_mode": True,
+            "open_access": False, "google_login": google_login, "account": account,
+        }
     token = request.cookies.get(SESSION_COOKIE)
-    return {"required": True, "authenticated": session_is_valid(token, settings.secret_key), "local_mode": False, "open_access": False}
+    return {
+        "required": True, "authenticated": session_is_valid(token, settings.secret_key) or google_user is not None,
+        "local_mode": False, "open_access": False, "google_login": google_login, "account": account,
+    }
 
 
 def require_access(request: Request) -> None:
+    settings = request.app.state.settings
     state = access_state(request)
     if state["authenticated"]:
         return
+    if settings.google_login_required:
+        if not settings.google_configured:
+            raise AppError(
+                503, "google_not_configured",
+                "O login com Google ainda não foi configurado neste servidor. "
+                "O proprietário precisa definir GOOGLE_CLIENT_ID e GOOGLE_CLIENT_SECRET.",
+            )
+        raise AppError(401, "unauthorized", "Entre com sua conta do Google para continuar.")
     if not state["required"]:
         raise AppError(
             503, "access_not_configured",

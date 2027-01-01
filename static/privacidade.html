@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="theme-color" content="#050506">
+  <meta name="description" content="Política de privacidade do JARVIS AI — como tratamos seus dados e o login com a conta do Google.">
+  <meta name="color-scheme" content="dark">
+  <title>Política de privacidade — JARVIS AI</title>
+  <link rel="icon" type="image/svg+xml" href="/static/img/favicon.svg">
+  <link rel="stylesheet" href="/static/fonts/fonts.css">
+  <link rel="stylesheet" href="/static/css/style.css">
+</head>
+<body class="legal-body">
+  <main class="legal-page">
+    <header class="legal-head">
+      <span class="eyebrow">JARVIS AI</span>
+      <h1>Política de privacidade</h1>
+      <p class="legal-lead">Esta página explica quais dados o JARVIS AI guarda, para que servem e como você pode removê-los. Última atualização: janeiro de 2027.</p>
+    </header>
+
+    <section class="legal-section">
+      <h2>1. Quem somos</h2>
+      <p>O JARVIS AI é um assistente de inteligência artificial gratuito criado por Daniel. O serviço é oferecido no endereço <strong>jarvis-ai-q8vm.onrender.com</strong> e o código-fonte é público em <a href="https://github.com/marulumetemp-lang/jarvis-ai" target="_blank" rel="noopener noreferrer">github.com/marulumetemp-lang/jarvis-ai</a>.</p>
+    </section>
+
+    <section class="legal-section">
+      <h2>2. Login com a conta do Google</h2>
+      <p>Para entrar no JARVIS AI você pode usar uma conta do Google. Nesse caso, pedimos ao Google apenas os dados básicos do seu perfil (<em>openid</em>, <em>email</em> e <em>profile</em>):</p>
+      <ul>
+        <li><strong>Identificador da conta Google</strong> (<em>sub</em>), para reconhecer você nos próximos acessos;</li>
+        <li><strong>Nome</strong> e <strong>e-mail</strong>, para exibir sua conta na interface;</li>
+        <li><strong>Foto de perfil</strong> (se disponível), que hoje não é exibida — usamos as iniciais do seu nome.</li>
+      </ul>
+      <p>Não temos acesso aos seus e-mails, arquivos, contatos, agenda ou qualquer outro conteúdo da sua conta Google. Também não recebemos nem armazenamos sua senha do Google. O JARVIS AI não usa os dados do Google para publicidade nem os vende ou compartilha com terceiros para fins comerciais. O uso e a transferência das informações recebidas das APIs do Google seguem a <a href="https://developers.google.com/terms/api-services-user-data-policy" target="_blank" rel="noopener noreferrer">Política de dados do usuário dos serviços de API do Google</a>, incluindo os requisitos de uso limitado.</p>
+      <p>Você pode revogar o acesso do JARVIS AI à sua conta a qualquer momento em <a href="https://myaccount.google.com/permissions" target="_blank" rel="noopener noreferrer">myaccount.google.com/permissions</a>.</p>
+    </section>
+
+    <section class="legal-section">
+      <h2>3. Conversas, imagens e uso</h2>
+      <p>Para o assistente funcionar, guardamos no servidor, em um banco de dados SQLite:</p>
+      <ul>
+        <li>Suas conversas e mensagens (incluindo as respostas do assistente);</li>
+        <li>Os prompts e as imagens geradas, além das imagens que você envia para análise;</li>
+        <li>Contadores diários de uso (quantidade de mensagens e imagens), para aplicar os limites do serviço;</li>
+        <li>Registros técnicos de eventos (por exemplo, falhas de login), sem conteúdo de conversas.</li>
+      </ul>
+      <p>Quando você entra com o Google, esses dados ficam vinculados à sua conta. Sem login, ficam vinculados a um cookie aleatório deste navegador. As imagens enviadas para análise são usadas apenas para responder à sua mensagem e são removidas automaticamente após 3 dias (e também quando o servidor é reiniciado).</p>
+    </section>
+
+    <section class="legal-section">
+      <h2>4. Compartilhamento com provedores de IA</h2>
+      <p>Para responder às suas mensagens e gerar imagens, o conteúdo necessário (sua mensagem, o histórico recente da conversa e imagens anexadas) é enviado aos provedores de inteligência artificial configurados no servidor. As chaves de API desses provedores ficam somente no servidor e nunca são enviadas ao seu navegador. Não vendemos nem alugamos seus dados.</p>
+    </section>
+
+    <section class="legal-section">
+      <h2>5. Cookies</h2>
+      <p>Usamos apenas cookies essenciais, todos <em>HttpOnly</em> e assinados:</p>
+      <ul>
+        <li><code>jarvis_client</code> — identifica seu espaço de dados neste navegador (ou sua conta, quando você entra com o Google);</li>
+        <li><code>jarvis_session</code> — mantém sua sessão ativa após o login;</li>
+        <li><code>jarvis_oauth_state</code> — cookie temporário (10 minutos) que protege o retorno do login com o Google contra falsificação.</li>
+      </ul>
+      <p>Não usamos cookies de publicidade, rastreadores ou ferramentas de análise de terceiros.</p>
+    </section>
+
+    <section class="legal-section">
+      <h2>6. Retenção e seus direitos</h2>
+      <p>Você pode apagar qualquer conversa ou imagem gerada diretamente pelo botão de excluir na interface. Ao sair da conta, o histórico daquela conta não fica visível no navegador. Para solicitar a exclusão da sua conta e dos dados vinculados a ela (incluindo nome, e-mail e identificador Google), abra um pedido em <a href="https://github.com/marulumetemp-lang/jarvis-ai/issues/new/choose" target="_blank" rel="noopener noreferrer">github.com/marulumetemp-lang/jarvis-ai/issues</a>. Atendemos ao pedido em até 30 dias.</p>
+    </section>
+
+    <section class="legal-section">
+      <h2>7. Segurança</h2>
+      <p>O acesso ao servidor é feito por HTTPS. As credenciais do aplicativo Google e as chaves dos provedores de IA ficam somente em variáveis de ambiente do servidor e não são incluídas no código público. Ainda assim, nenhum sistema é totalmente imune a falhas: evite compartilhar informações sensíveis nas conversas.</p>
+    </section>
+
+    <section class="legal-section">
+      <h2>8. Alterações</h2>
+      <p>Se esta política mudar, a data de atualização no topo será revisada. Mudanças relevantes sobre o uso de dados do Google serão comunicadas na própria interface do JARVIS AI.</p>
+    </section>
+
+    <footer class="legal-foot">
+      <a class="btn btn-glass btn-sm" href="/">Voltar ao JARVIS AI</a>
+      <span>JARVIS AI — Criado por Daniel</span>
+    </footer>
+  </main>
+</body>
+</html>

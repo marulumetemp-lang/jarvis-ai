@@ -20,14 +20,14 @@
   <img src="https://img.shields.io/badge/SQLite-local-003B57?style=flat-square&logo=sqlite&logoColor=white" alt="SQLite">
   <img src="https://img.shields.io/badge/Frontend-HTML%20%2B%20CSS%20%2B%20JS-F7DF1E?style=flat-square&logo=javascript&logoColor=black" alt="HTML, CSS e JavaScript puros">
   <img src="https://img.shields.io/badge/Docker-pronto-2496ED?style=flat-square&logo=docker&logoColor=white" alt="Docker">
-  <img src="https://img.shields.io/badge/Testes-63%20passando-0A9EDC?style=flat-square&logo=pytest&logoColor=white" alt="63 testes passando">
+  <img src="https://img.shields.io/badge/Testes-75%20passando-0A9EDC?style=flat-square&logo=pytest&logoColor=white" alt="75 testes passando">
   <img src="https://img.shields.io/badge/C%C3%B3digo%20de%20Conduta-Contributor%20Covenant%202.1-ff2020?style=flat-square" alt="Código de Conduta: Contributor Covenant 2.1">
 </p>
 
 **[▶ Abrir o demo ao vivo](https://jarvis-ai-q8vm.onrender.com)** · [Funcionalidades](#1-funcionalidades) · [Executar localmente](#4-instalação-e-execução-local) · [API](#13-resumo-da-api-somente-para-manutenção) · [Contribuir](CONTRIBUTING.md) · [English overview](#english-overview)
 
 > [!NOTE]
-> **Demo pública e gratuita:** o site abre sem login (`JARVIS_OPEN_ACCESS=true`). No plano gratuito do Render, a instância dorme após ~15 minutos sem acessos e o primeiro acesso depois disso pode levar de 30 a 60 segundos. Para uso contínuo, rode localmente ou faça seu próprio deploy.
+> **Demo pública e gratuita:** entre com uma conta do Google (login gratuito via OAuth 2.0) para usar o site — sua conta é criada automaticamente no primeiro acesso. No plano gratuito do Render, a instância dorme após ~15 minutos sem acessos e o primeiro acesso depois disso pode levar de 30 a 60 segundos. Para uso contínuo, rode localmente ou faça seu próprio deploy.
 
 ## Por que o JARVIS AI se destaca
 
@@ -71,7 +71,7 @@ flowchart LR
 
 ## Qualidade e testes
 
-- **63 testes automatizados offline** (2 testes ao vivo opcionais, pulados por padrão) cobrindo acesso, upload/visão, privacidade, fallback, cotas, limites, imagens, suporte e roteamento.
+- **75 testes automatizados offline** (2 testes ao vivo opcionais, pulados por padrão) cobrindo acesso por código, login com Google (OAuth 2.0 / PKCE, sessão, logout e erros), upload/visão, privacidade, fallback, cotas, limites, imagens, suporte e roteamento.
 - Nenhum teste comum acessa a internet ou gasta cota; os provedores são substituídos por fakes em `tests/conftest.py`.
 - CI no GitHub Actions roda a suíte em Python 3.12 a cada push/PR.
 - Verificação ao vivo no Render: análise real de imagem com `gemini-3.5-flash-lite` (cores e formas corretas), follow-up mantendo a imagem no contexto, isolamento entre navegadores (404 para terceiros) e geração real de imagem via fallback.
@@ -104,7 +104,7 @@ python -m pytest -q
 | Limites | Limites por minuto e por dia (por navegador e globais), limite de concorrência, tamanho de entrada/saída, histórico reduzido e proteção contra abuso. |
 | Uso | Tokens **medidos** informados pelo provedor são somados; respostas sem metadados de uso são sinalizadas e não entram na soma de tokens. |
 | Suporte | Perguntas frequentes + formulário que registra o ticket e tenta enviar por SMTP (Gmail). Só informa "enviada" depois que o servidor SMTP aceita a mensagem; sem SMTP, avisa que o e-mail não foi enviado e oferece abrir uma issue no GitHub. |
-| Acesso | **Público e livre por padrão** (`JARVIS_OPEN_ACCESS=true`): qualquer pessoa usa o site sem login. Opcionalmente, `JARVIS_ACCESS_CODE` reativa a tela de login com código; sem código e sem acesso aberto, só aceita requisições diretas de `127.0.0.1`/`::1`. |
+| Acesso | **Login com conta Google** (`JARVIS_REQUIRE_GOOGLE_LOGIN=true`): botão "Entrar com Google", conta criada automaticamente no primeiro acesso, sessão própria do JARVIS e chip da conta no topo. Também funcionam o acesso público (`JARVIS_OPEN_ACCESS=true`) e o código de acesso (`JARVIS_ACCESS_CODE`); sem nenhum deles, só aceita requisições diretas de `127.0.0.1`/`::1`. |
 
 ### Como o fallback de IA funciona
 
@@ -211,7 +211,7 @@ notepad .env
 python run.py
 ```
 
-Abra **http://127.0.0.1:8000**. Com `JARVIS_OPEN_ACCESS=true` (padrão do `.env.example`), o site abre direto, sem senha. Se você preferir exigir um código, use `JARVIS_OPEN_ACCESS=false` e preencha `JARVIS_ACCESS_CODE`.
+Abra **http://127.0.0.1:8000**. Com `JARVIS_OPEN_ACCESS=true` (padrão do `.env.example`), o site abre direto, sem senha. Se você preferir exigir um código, use `JARVIS_OPEN_ACCESS=false` e preencha `JARVIS_ACCESS_CODE`. Para exigir login com conta Google, defina `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REDIRECT_URI=http://localhost:8000/api/auth/google/callback` e `JARVIS_REQUIRE_GOOGLE_LOGIN=true` (veja a seção 5).
 
 Em Linux/macOS:
 
@@ -240,9 +240,15 @@ Copie `.env.example` para `.env`. As principais variáveis:
 | `OWNER_NAME` | Nome exibido como criador/dono (padrão `Daniel`). |
 | `JARVIS_OPEN_ACCESS` | `true` (padrão do `.env.example`) libera o acesso público **sem código/senha** para qualquer pessoa. Tem prioridade sobre `JARVIS_ACCESS_CODE`. Use `false` se quiser exigir login. |
 | `JARVIS_ACCESS_CODE` | Código opcional exigido na tela de login **somente quando `JARVIS_OPEN_ACCESS=false`**. Se ambos ficarem vazios/desligados, o app só aceita acesso direto local (`127.0.0.1`/`::1`) sem cabeçalhos de proxy. |
-| `JARVIS_SECRET_KEY` | Chave usada para assinar os cookies de sessão (`jarvis_session` e `jarvis_client`). Gere com `python -c "import secrets; print(secrets.token_hex(32))"`. Sem ela, o app usa uma chave temporária e as sessões caem ao reiniciar. |
+| `JARVIS_SECRET_KEY` | Chave usada para assinar os cookies de sessão (`jarvis_session`, `jarvis_client` e `jarvis_oauth_state`). Gere com `python -c "import secrets; print(secrets.token_hex(32))"`. Sem ela, o app usa uma chave temporária e as sessões caem ao reiniciar. |
 | `JARVIS_DATA_DIR` | Pasta de dados (padrão `jarvis-ai/data`). Contém `jarvis.db`, `generated/` e `uploads/`. |
-| `LOGIN_RATE_LIMIT_PER_10MIN` | Tentativas de login por IP a cada 10 minutos (padrão 10). |
+| `LOGIN_RATE_LIMIT_PER_10MIN` | Tentativas de login por IP a cada 10 minutos (padrão 10). Vale para o código de acesso e para o início do login com Google. |
+| `GOOGLE_CLIENT_ID` | ID do cliente OAuth 2.0 (tipo **Aplicativo da Web**) criado no Google Cloud. Necessário para o login com Google. |
+| `GOOGLE_CLIENT_SECRET` | Segredo do mesmo cliente OAuth 2.0. Fica somente no servidor; nunca vai ao frontend nem ao repositório. |
+| `GOOGLE_REDIRECT_URI` | URL de retorno cadastrada no Google Cloud, ex.: `https://seu-site.onrender.com/api/auth/google/callback` ou `http://localhost:8000/api/auth/google/callback`. Se ficar vazio, é derivada do endereço da requisição. |
+| `JARVIS_REQUIRE_GOOGLE_LOGIN` | `true` exige login com conta Google em todas as rotas `/api/*` (tem prioridade sobre `JARVIS_OPEN_ACCESS` e `JARVIS_ACCESS_CODE`). Com `false` (padrão), o botão "Entrar com Google" aparece como opção quando as credenciais estão configuradas, sem mudar o modo de acesso atual. |
+
+**Como criar o login com Google (gratuito):** no [Google Cloud Console](https://console.cloud.google.com/), crie um projeto, configure a tela de consentimento (tipo Externo, escopos `openid`, `email` e `profile`) e crie uma credencial **ID do cliente OAuth → Aplicativo da Web** com as URIs de redirecionamento autorizadas (a de produção e, se quiser testar localmente, `http://localhost:8000/api/auth/google/callback`) e as origens JavaScript correspondentes. Publique o app como "Em produção" para permitir qualquer conta Google. O JARVIS guarda apenas identificador da conta, nome, e-mail e foto de perfil; veja a página `/privacidade`.
 
 ### Provedores de IA
 
@@ -333,7 +339,7 @@ Na pasta `jarvis-ai`, com o ambiente virtual ativado:
 python -m pytest -q
 ```
 
-Os testes usam provedores falsos e cobrem: bloqueio de acesso e login, acesso público sem senha (`JARVIS_OPEN_ACCESS`), cookies, limite de tentativas, upload e análise de imagens (validação, privacidade, visão real e provedor sem visão), cabeçalhos de segurança, chat e histórico, fallback entre provedores, retry único em erro transitório, mensagem exata de cota esgotada, erros de conteúdo/autenticação, limites por minuto e diários, isolamento entre navegadores, imagens (sucesso, fallback, cota, bytes inválidos, download e exclusão), Pollinations (sucesso, limite gratuito 402 com `retry_after`, mapeamento de erros, fallback Gemini → Pollinations e ativação/desativação), suporte (gravado, enviado, falha de SMTP e limite) e o roteador (cooldowns, ordem de candidatos, classificação de erros, concorrência). Nenhum teste automatizado comum acessa a internet.
+Os testes usam provedores falsos e cobrem: bloqueio de acesso e login, acesso público sem senha (`JARVIS_OPEN_ACCESS`), login com Google (fluxo OAuth 2.0 com PKCE e state, troca de código simulada, sessão, logout, erros, modos de acesso e `/privacidade`), cookies, limite de tentativas, upload e análise de imagens (validação, privacidade, visão real e provedor sem visão), cabeçalhos de segurança, chat e histórico, fallback entre provedores, retry único em erro transitório, mensagem exata de cota esgotada, erros de conteúdo/autenticação, limites por minuto e diários, isolamento entre navegadores, imagens (sucesso, fallback, cota, bytes inválidos, download e exclusão), Pollinations (sucesso, limite gratuito 402 com `retry_after`, mapeamento de erros, fallback Gemini → Pollinations e ativação/desativação), suporte (gravado, enviado, falha de SMTP e limite) e o roteador (cooldowns, ordem de candidatos, classificação de erros, concorrência). Nenhum teste automatizado comum acessa a internet.
 
 Os testes ao vivo são **opcionais** e gastam cota real do provedor configurado no `.env`:
 
@@ -439,8 +445,10 @@ Comportamento do endpoint `POST /api/support`:
 
 ## 10. Segurança e privacidade
 
-- **Acesso público:** com `JARVIS_OPEN_ACCESS=true` (padrão do `.env.example` e do `render.yaml`), o site é aberto para qualquer pessoa, sem senha; o login é recusado com `400 access_not_required` e "Sair" não bloqueia o acesso. O acesso continua protegido pelos limites por minuto/dia por navegador e pelo limite diário global do servidor.
-- **Código de acesso (opcional):** com `JARVIS_OPEN_ACCESS=false` e `JARVIS_ACCESS_CODE` definido, todas as rotas `/api/*` (exceto `/api/health` e `/api/auth/*`) exigem um cookie de sessão `jarvis_session` assinado (HMAC-SHA256), `HttpOnly`, `SameSite=Lax` e `Secure` quando a requisição é HTTPS (direta ou via proxy). A sessão dura 14 dias; "Sair" a apaga.
+- **Login com Google (recomendado em produção):** com `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` e `JARVIS_REQUIRE_GOOGLE_LOGIN=true`, todas as rotas `/api/*` exigem uma conta Google autenticada. O fluxo é OAuth 2.0 / OpenID Connect do tipo *authorization code* com **PKCE (S256)** e `state` de uso único guardado em cookie assinado `jarvis_oauth_state` (10 minutos, `HttpOnly`, `SameSite=Lax`, caminho `/api/auth/google`). A troca do código pelo token e a leitura do perfil (`sub`, `email`, `name`, `picture` com escopos `openid email profile`) acontecem somente no backend; nenhum token do Google é enviado ao navegador nem gravado no banco. O JARVIS cria sua própria sessão `jarvis_session` assinada (HMAC-SHA256, formato `google:<id>:<expiração>`, 14 dias, `HttpOnly`, `SameSite=Lax`, `Secure` em HTTPS) e vincula o cookie `jarvis_client` ao cliente estável da conta, para que conversas, imagens e limites fiquem na conta. O logout apaga a sessão e gera um novo cliente anônimo. E-mails não verificados são recusados. Contas ficam na tabela `users` (identificador da conta Google, nome, e-mail, foto, cliente, datas de criação e último login). Se as credenciais não estiverem configuradas, o servidor bloqueia com `503 google_not_configured` sem liberar acesso.
+- **Acesso público:** com `JARVIS_OPEN_ACCESS=true` (e sem login Google obrigatório), o site é aberto para qualquer pessoa, sem senha; o login por código é recusado com `400 access_not_required` e "Sair" não bloqueia o acesso. Se o login com Google estiver configurado, o botão "Entrar com Google" também aparece e, ao sair, o acesso público continua sem expor a conta. O acesso continua protegido pelos limites por minuto/dia por navegador e pelo limite diário global do servidor.
+- **Código de acesso (opcional):** com `JARVIS_OPEN_ACCESS=false`, `JARVIS_REQUIRE_GOOGLE_LOGIN=false` e `JARVIS_ACCESS_CODE` definido, todas as rotas `/api/*` (exceto `/api/health` e `/api/auth/*`) exigem um cookie de sessão `jarvis_session` assinado (HMAC-SHA256), `HttpOnly`, `SameSite=Lax` e `Secure` quando a requisição é HTTPS (direta ou via proxy). A sessão dura 14 dias; "Sair" a apaga. Se o login com Google também estiver configurado, ele funciona como alternativa ao código.
+- **Precedência dos modos de acesso:** `JARVIS_REQUIRE_GOOGLE_LOGIN=true` → exige conta Google; senão `JARVIS_OPEN_ACCESS=true` → acesso público; senão `JARVIS_ACCESS_CODE` → código; senão modo local (`127.0.0.1`/`::1`).
 - **Modo local:** com acesso aberto desligado e sem `JARVIS_ACCESS_CODE`, apenas requisições diretas de loopback (`127.0.0.1`/`::1`) sem cabeçalhos de proxy são autenticadas. Qualquer acesso remoto recebe a orientação para configurar o código ou `JARVIS_OPEN_ACCESS=true`.
 - **Limite de login:** tentativas por IP limitadas (`LOGIN_RATE_LIMIT_PER_10MIN`), com resposta `429` e `Retry-After`.
 - **Isolamento por navegador:** cada navegador recebe um cookie `jarvis_client` assinado; conversas, imagens geradas, imagens enviadas para análise e cotas diárias são isolados por ele. Conhecer o ID de uma conversa, imagem ou upload de outro navegador não permite acessá-lo.
@@ -453,7 +461,7 @@ Comportamento do endpoint `POST /api/support`:
 
 ### Antes de publicar (recomendado)
 
-1. Defina `JARVIS_SECRET_KEY` aleatória de 64 caracteres hex. Para acesso por código, use `JARVIS_OPEN_ACCESS=false` com `JARVIS_ACCESS_CODE` forte (frase longa ou senha aleatória); para acesso público livre, use `JARVIS_OPEN_ACCESS=true`.
+1. Defina `JARVIS_SECRET_KEY` aleatória de 64 caracteres hex. Para exigir conta Google, use `JARVIS_REQUIRE_GOOGLE_LOGIN=true` com `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` e `GOOGLE_REDIRECT_URI`; para acesso por código, use `JARVIS_OPEN_ACCESS=false` com `JARVIS_ACCESS_CODE` forte; para acesso público livre, use `JARVIS_OPEN_ACCESS=true`.
 2. Sirva por **HTTPS** (proxy reverso ou plataforma) para proteger cookies e microfone.
 3. Atrás de proxy reverso, rode com `PROXY_HEADERS=1` e `FORWARDED_ALLOW_IPS` apontando para o IP do proxy (ex.: `127.0.0.1`), para que IP real e HTTPS sejam reconhecidos corretamente.
 4. Não versione o `.env`; em plataformas, cadastre as variáveis no painel de segredos.
@@ -491,13 +499,14 @@ O projeto inclui um **Blueprint** (`render.yaml`) que já configura o serviço D
 
 1. Envie o projeto para um repositório no GitHub — público (recomendado para projetos open source) ou privado, se preferir. O `.gitignore` já protege `.env` e `data/`. O repositório oficial deste projeto está em **https://github.com/marulumetemp-lang/jarvis-ai**; use-o como fork ou modelo.
 2. No Render, clique em **New → Blueprint Instance**, conecte o repositório e aplique o blueprint.
-3. O blueprint já define `JARVIS_OPEN_ACCESS=true` (acesso público sem senha). Quando o Render pedir os valores das variáveis marcadas com `sync: false`, informe:
+3. O blueprint já define `JARVIS_OPEN_ACCESS=false`, `JARVIS_REQUIRE_GOOGLE_LOGIN=true` e `GOOGLE_REDIRECT_URI=https://jarvis-ai-q8vm.onrender.com/api/auth/google/callback` (ajuste o domínio se o seu serviço tiver outro nome). Quando o Render pedir os valores das variáveis marcadas com `sync: false`, informe:
    - `GEMINI_API_KEY`: sua chave do Google AI Studio.
+   - `GOOGLE_CLIENT_ID` e `GOOGLE_CLIENT_SECRET`: credenciais do cliente OAuth 2.0 (Aplicativo da Web) do Google Cloud, com a URI de redirecionamento `https://<seu-servico>.onrender.com/api/auth/google/callback` cadastrada.
    - `JARVIS_SECRET_KEY` é gerado automaticamente pelo Render; não precisa preencher.
-   - (Opcional) para exigir código de acesso, defina `JARVIS_OPEN_ACCESS=false` e `JARVIS_ACCESS_CODE` com um código forte.
+   - (Opcional) para acesso público sem login, use `JARVIS_REQUIRE_GOOGLE_LOGIN=false` e `JARVIS_OPEN_ACCESS=true`; para exigir código, `JARVIS_REQUIRE_GOOGLE_LOGIN=false`, `JARVIS_OPEN_ACCESS=false` e `JARVIS_ACCESS_CODE` forte.
 4. **Limitações do plano gratuito:** o Render "dorme" o serviço após cerca de 15 minutos sem acessos (o primeiro acesso depois disso demora ~30–60 s para acordar) e o sistema de arquivos é efêmero: conversas e imagens podem se perder em reinícios ou deploys (as sessões continuam válidas porque `JARVIS_SECRET_KEY` é fixa). Para manter os dados entre reinícios, use o plano pago (`plan: starter`) e descomente o bloco `disk` (disco de 1 GB em `/app/data`) no `render.yaml`; o `docker-entrypoint.py` ajusta o dono desse disco para o usuário `jarvis` antes de iniciar o app.
 5. Não defina `PORT` manualmente: a plataforma injeta a porta e o `run.py` a lê. Não use mais de uma instância/worker: o SQLite e os limitadores são locais ao processo.
-6. Depois do deploy, acesse o endereço `https://<nome>.onrender.com` (abre direto, sem senha, com `JARVIS_OPEN_ACCESS=true`) e faça o checklist pós-publicação abaixo.
+6. Depois do deploy, acesse o endereço `https://<nome>.onrender.com` (com o login Google ativo, o site mostra o botão "Entrar com Google") e faça o checklist pós-publicação abaixo.
 
 > Alternativa sem Blueprint: crie um **Web Service** manualmente com **Runtime: Docker**, **Health Check Path: `/api/health`** e cadastre as variáveis do `.env` mais `HOST=0.0.0.0`, `PROXY_HEADERS=1`, `FORWARDED_ALLOW_IPS=*`, `JARVIS_DATA_DIR=/app/data` e `JARVIS_SECRET_KEY` fixa. Para dados persistentes, adicione um **Persistent Disk** em `/app/data` (plano pago).
 
@@ -581,9 +590,11 @@ sudo certbot --nginx -d seu-dominio.com
 ### Checklist pós-publicação
 
 - [ ] `https://seu-endereco/api/health` responde `{"status":"ok",...}`.
-- [ ] `GET /api/auth/status` mostra `open_access: true` e `authenticated: true` (ou `required: true` se o login estiver ativo).
+- [ ] `GET /api/auth/status` mostra `google_login_required: true`, `required: true`, `authenticated: false` e `account: null` antes do login (ou `open_access: true` no modo público).
 - [ ] Sem cookie de sessão, `GET /api/status` responde `200` com acesso público, ou `401` com login ativo.
-- [ ] Com login ativo (`JARVIS_OPEN_ACCESS=false`), o código correto entra e o cookie aparece como `HttpOnly`/`Secure`.
+- [ ] Com login Google ativo, o botão "Entrar com Google" leva ao Google, o retorno cria a sessão e o chip da conta aparece no topo; "Sair" encerra a sessão e volta ao botão de entrar.
+- [ ] Com login por código ativo (`JARVIS_ACCESS_CODE`), o código correto entra e o cookie aparece como `HttpOnly`/`Secure`.
+- [ ] A página `/privacidade` abre e o link do rodapé/tela de acesso funciona.
 - [ ] Upload e análise de imagem: anexe uma imagem e confirme que a resposta descreve o conteúdo real.
 - [ ] Uma mensagem de chat real responde e mostra uso medido quando informado.
 - [ ] O painel de configurações mostra os provedores configurados corretamente e não exibe chaves.
@@ -597,7 +608,11 @@ sudo certbot --nginx -d seu-dominio.com
 
 | Sintoma | Causa provável | Solução |
 | --- | --- | --- |
-| `401 unauthorized` em todas as rotas | Apenas com login ativo (`JARVIS_OPEN_ACCESS=false`): sem login ou cookie de sessão inválido/expirado. | Faça login novamente. Se reiniciou o servidor sem `JARVIS_SECRET_KEY`, as sessões antigas caem: defina uma chave fixa. Para acesso público, use `JARVIS_OPEN_ACCESS=true`. |
+| `401 unauthorized` em todas as rotas | Apenas com login ativo (`JARVIS_REQUIRE_GOOGLE_LOGIN=true`, `JARVIS_OPEN_ACCESS=false` ou código): sem login ou cookie de sessão inválido/expirado. | Faça login novamente. Se reiniciou o servidor sem `JARVIS_SECRET_KEY`, as sessões antigas caem: defina uma chave fixa. Para acesso público, use `JARVIS_OPEN_ACCESS=true` (e `JARVIS_REQUIRE_GOOGLE_LOGIN=false`). |
+| `503 google_not_configured` | `JARVIS_REQUIRE_GOOGLE_LOGIN=true` sem `GOOGLE_CLIENT_ID`/`GOOGLE_CLIENT_SECRET`. | Cadastre as credenciais do cliente OAuth 2.0 no `.env`/painel e reinicie, ou desligue `JARVIS_REQUIRE_GOOGLE_LOGIN`. |
+| Tela do Google mostra `redirect_uri_mismatch` | A URI de retorno não está cadastrada exatamente no cliente OAuth (protocolo, domínio, porta e caminho `/api/auth/google/callback`). | Cadastre a URI em **Google Cloud → Google Auth Platform → Clientes → URIs de redirecionamento autorizados** e confira `GOOGLE_REDIRECT_URI`. |
+| Google mostra "app não verificado" | App OAuth em modo "Testando" ou escopos não aprovados. | Publique o app como "Em produção" (escopos `openid email profile` não exigem verificação) e use uma conta com 2FA ativa para gerenciar o projeto. |
+| `/?auth_error=invalid_state` ao voltar do Google | Retorno demorou mais de 10 minutos, cookie `jarvis_oauth_state` foi bloqueado ou a URI de retorno mudou entre iniciar e concluir. | Tente entrar novamente; verifique se cookies estão habilitados e se `JARVIS_SECRET_KEY` não mudou entre reinícios. |
 | `503 access_not_configured` no navegador | `JARVIS_OPEN_ACCESS` desligado, `JARVIS_ACCESS_CODE` vazio e acesso não é local direto (ou há cabeçalho de proxy). | Defina `JARVIS_OPEN_ACCESS=true` (acesso público) ou `JARVIS_ACCESS_CODE` no `.env`/painel e reinicie. |
 | `503 vision_not_configured` ao analisar imagem | Nenhum provedor configurado aceita imagens (ex.: só há provedor texto ou `OPENAI_VISION=false`). | Configure `GEMINI_API_KEY` ou um provedor compatível com visão (`OPENAI_VISION=true`); o texto puro continua funcionando. |
 | Upload de imagem recusado (`413`/`422`) | Arquivo maior que 5 MB, formato fora de PNG/JPG/WEBP ou base64 inválido. | Reduza a imagem (até 5 MB) e envie em PNG, JPG ou WEBP. |
@@ -631,9 +646,12 @@ Todas as respostas de erro seguem `{"error": {"code": "...", "message": "...", "
 | Método e rota | Acesso | Função |
 | --- | --- | --- |
 | `GET /api/health` | Público | Verificação de saúde. |
-| `GET /api/auth/status` | Público | Diz se o acesso é exigido e se a sessão é válida. |
-| `POST /api/auth/login` | Público (limitado) | `{"code": "..."}` → cria cookie `jarvis_session`. |
-| `POST /api/auth/logout` | Público | Apaga a sessão. |
+| `GET /api/auth/status` | Público | Diz se o acesso é exigido, se a sessão é válida, se o login Google está disponível/obrigatório e a conta atual (`account`: `{name, email}` ou `null`). |
+| `POST /api/auth/login` | Público (limitado) | `{"code": "..."}` → cria cookie `jarvis_session` (modo por código). |
+| `GET /api/auth/google/start` | Público (limitado) | Inicia o login com Google: grava `jarvis_oauth_state` e redireciona para `accounts.google.com` com PKCE S256. |
+| `GET /api/auth/google/callback` | Público (retorno do Google) | Troca o código pelo perfil, cria/atualiza a conta e define `jarvis_session` + `jarvis_client`; em erro redireciona para `/?auth_error=...`. |
+| `POST /api/auth/logout` | Público | Apaga a sessão e (se havia conta Google) gera um novo cliente anônimo. |
+| `GET /privacidade` | Público | Página HTML com a política de privacidade. |
 | `GET /api/status` | Sessão | Provedores, serviços, limites, uso medido do dia. |
 | `GET /api/models` | Sessão | Modelos de chat e imagem disponíveis por provedor. |
 | `POST /api/chat` | Sessão | `{"message", "conversation_id"?, "provider"?, "model"?, "image_id"?}`. |
@@ -655,7 +673,7 @@ A documentação interativa (`/docs`, `/openapi.json`) fica desativada de propó
 
 - **Sem streaming:** a resposta chega completa; a interface mostra indicador de digitação e aviso de demora.
 - **SQLite + limitadores em memória:** feitos para um único processo. Para várias instâncias seria necessário banco externo e limitadores compartilhados.
-- **Dados por navegador:** o histórico fica vinculado ao cookie `jarvis_client`; limpar cookies ou trocar de navegador/dispositivo equivale a um novo usuário (sem login nominal de conta).
+- **Dados por conta ou navegador:** com o login Google, o histórico fica vinculado à conta (tabela `users`) e o cookie `jarvis_client` é vinculado ao cliente estável dela; sem login, fica vinculado ao cookie `jarvis_client` anônimo. Limpar cookies ou trocar de navegador/dispositivo sem login equivale a um novo usuário. No plano gratuito do Render, sem disco persistente, contas e histórico podem se perder em reinícios/deploys.
 - **Imagens dependem do provedor:** a chave gratuita do Gemini usada no desenvolvimento não tem cota para modelos de imagem; o app então usa o Pollinations gratuito, com limite de 1 imagem a cada 45 s por rede, até 768x768 e possível marca d'água. Geração sem essas restrições exige habilitar cota no Gemini ou configurar outro provedor de imagem.
 - **Voz depende do navegador:** qualidade, vozes e disponibilidade de reconhecimento variam entre Chrome, Edge, Safari e Firefox/dispositivo.
 - **Análise de imagens depende de provedor com visão:** usa o modelo de chat configurado (Gemini ou compatível com visão). A qualidade segue o modelo; no plano gratuito do Gemini, a cota de visão é a mesma do chat. Imagens enviadas ficam no disco efêmero do Render e são apagadas em reinícios/deploys e após 3 dias; o histórico reenvia só as 2 imagens mais recentes.
@@ -673,8 +691,9 @@ A documentação interativa (`/docs`, `/openapi.json`) fica desativada de propó
 - **Real image generation** through Gemini or OpenAI-compatible image models, with automatic fallback to the free Pollinations endpoint (no simulated results).
 - **Multi-provider routing** across Google Gemini, OpenAI, Groq, OpenRouter, DeepSeek and custom endpoints, with priority, single retry on transient errors, cooldowns and an explicit quota-exhausted message.
 - **Browser voice** using the Web Speech API for dictation and read-aloud, with no API cost.
-- **Security and limits:** signed `HttpOnly` cookies, optional access code or public open access, per-minute and daily limits, concurrency caps, magic-byte upload validation, restrictive CSP and no secrets in the frontend or logs.
-- **Free-tier deployment:** Dockerfile + `render.yaml` blueprint, plus an offline pytest suite with 63 tests and GitHub Actions CI.
+- **Google sign-in (OAuth 2.0 / OpenID Connect):** "Entrar com Google" button, authorization code flow with PKCE and signed state cookie, backend-only token exchange using the basic `openid email profile` scopes, a `users` table for automatic account creation, the app's own signed session cookie and a privacy policy at `/privacidade`. Can be required (`JARVIS_REQUIRE_GOOGLE_LOGIN=true`) or optional alongside open access / access code.
+- **Security and limits:** signed `HttpOnly` cookies, Google sign-in, optional access code or public open access, per-minute and daily limits, concurrency caps, magic-byte upload validation, restrictive CSP and no secrets in the frontend or logs.
+- **Free-tier deployment:** Dockerfile + `render.yaml` blueprint, plus an offline pytest suite with 75 tests and GitHub Actions CI.
 
 **Live demo (free Render tier — may take 30–60 s to wake up):** https://jarvis-ai-q8vm.onrender.com
 

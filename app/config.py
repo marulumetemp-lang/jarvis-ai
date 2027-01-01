@@ -82,6 +82,12 @@ class Settings:
     secret_key: str = ""
     data_dir: Path = BASE_DIR / "data"
 
+    # Login com a conta do Google (OAuth 2.0 / OpenID Connect)
+    google_client_id: str = ""
+    google_client_secret: str = ""
+    google_redirect_uri: str = ""  # opcional: se vazio, derivado do endereço público da requisição
+    google_login_required: bool = False  # True = exige login com Google em todas as rotas /api/*
+
     # Gemini (SDK oficial google-genai)
     gemini_api_key: str = ""
     gemini_model: str = "gemini-3.5-flash-lite"
@@ -191,6 +197,10 @@ class Settings:
     def email_configured(self) -> bool:
         return bool(self.smtp_host and (self.smtp_user or self.smtp_from) and self.support_to_email)
 
+    @property
+    def google_configured(self) -> bool:
+        return bool(self.google_client_id and self.google_client_secret)
+
     def effective_system_prompt(self) -> str:
         if self.system_prompt:
             return self.system_prompt
@@ -212,6 +222,10 @@ class Settings:
             open_access=_env_bool("JARVIS_OPEN_ACCESS", False),
             secret_key=_env("JARVIS_SECRET_KEY"),
             data_dir=Path(_env("JARVIS_DATA_DIR", str(BASE_DIR / "data"))),
+            google_client_id=_env("GOOGLE_CLIENT_ID"),
+            google_client_secret=_env("GOOGLE_CLIENT_SECRET"),
+            google_redirect_uri=_env("GOOGLE_REDIRECT_URI"),
+            google_login_required=_env_bool("JARVIS_REQUIRE_GOOGLE_LOGIN", False),
             gemini_api_key=_env("GEMINI_API_KEY") or _env("GOOGLE_API_KEY"),
             gemini_model=_env("GEMINI_MODEL", "gemini-3.5-flash-lite"),
             gemini_image_model=_env("GEMINI_IMAGE_MODEL", "gemini-3.1-flash-image"),
@@ -283,12 +297,24 @@ class Settings:
             s.warnings.append("JARVIS_SECRET_KEY não definido: usando chave temporária (sessões caem ao reiniciar).")
         if len(s.secret_key) < 32:
             s.warnings.append("JARVIS_SECRET_KEY curto: use ao menos 32 caracteres aleatórios.")
-        if not s.access_code and not s.open_access:
+        if s.google_login_required and not s.google_configured:
+            s.warnings.append(
+                "JARVIS_REQUIRE_GOOGLE_LOGIN=true, mas GOOGLE_CLIENT_ID/GOOGLE_CLIENT_SECRET não estão definidos: "
+                "o login com Google não funcionará até configurar as credenciais."
+            )
+        if s.google_configured and not s.google_redirect_uri:
+            s.warnings.append(
+                "GOOGLE_REDIRECT_URI não definido: o redirecionamento do login com Google será derivado "
+                "do endereço da requisição (defina a URI exata cadastrada no Google Cloud em produção)."
+            )
+        if s.google_login_required:
+            s.warnings.append("JARVIS_REQUIRE_GOOGLE_LOGIN=true: todas as rotas /api/* exigem login com o Google.")
+        elif not s.access_code and not s.open_access:
             s.warnings.append(
                 "JARVIS_ACCESS_CODE não definido: somente acesso local direto será permitido "
                 "(use JARVIS_OPEN_ACCESS=true para liberar o acesso público sem código)."
             )
-        if s.open_access:
+        if s.open_access and not s.google_login_required:
             s.warnings.append("JARVIS_OPEN_ACCESS=true: acesso público liberado sem código de acesso.")
         if not isinstance(s.data_dir, Path):
             s.data_dir = Path(s.data_dir)
