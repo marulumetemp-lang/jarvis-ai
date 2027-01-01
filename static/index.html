@@ -9,8 +9,8 @@
   <title>JARVIS AI — Criado por Daniel</title>
   <link rel="icon" type="image/svg+xml" href="/static/img/favicon.svg">
   <link rel="stylesheet" href="/static/fonts/fonts.css">
-  <link rel="stylesheet" href="/static/css/style.css?v=20270101-5">
-  <script src="/static/js/app.js?v=20270101-5" defer></script>
+  <link rel="stylesheet" href="/static/css/style.css?v=20270101-6">
+  <script src="/static/js/app.js?v=20270101-6" defer></script>
 </head>
 <body>
 
@@ -329,7 +329,7 @@
                   <span class="story-eyebrow">Sua conta CLōD</span>
                   <span class="clod-state" id="clodState">Não conectada</span>
                 </div>
-                <p class="clod-lead">Conecte sua conta gratuita do CLōD para ter <strong>3 vídeos grátis por dia só para você</strong>, sem dividir a cota do servidor.</p>
+                <p class="clod-lead">Conecte sua conta gratuita do CLōD para ter <strong>3 vídeos grátis por dia só para você</strong>, sem dividir a cota do servidor. A cota gratuita é da conta CLōD conectada (3 vídeos por dia por conta).</p>
                 <div class="clod-connected" id="clodConnected" hidden>
                   <p class="clod-status">
                     <svg class="icon"><use href="#i-check"/></svg>
@@ -353,7 +353,7 @@
                     <button type="button" class="btn btn-primary btn-sm" id="clodConnectBtn"><span id="clodConnectLabel">Conectar</span></button>
                     <button type="button" class="btn btn-glass btn-sm" id="clodCancelBtn" hidden>Cancelar</button>
                   </div>
-                  <p class="help" id="clodKeyHelp">A chave fica salva somente neste navegador (separada por conta Google) e é usada apenas para gerar os seus vídeos. Ela não é gravada no servidor nem exibida de novo. Você pode desconectar quando quiser.</p>
+                  <p class="help" id="clodKeyHelp">A chave fica salva somente neste navegador (separada por conta Google) e é usada apenas para gerar os seus vídeos. Ela não é gravada no servidor nem exibida de novo. Cada conta CLōD tem 3 vídeos grátis por dia (renovados à meia-noite UTC); se você conectar a mesma conta CLōD usada pelo servidor, o limite diário é o mesmo. Você pode desconectar quando quiser.</p>
                 </div>
                 <div class="image-alert" id="clodAlert" role="status" hidden></div>
               </div>
@@ -465,7 +465,7 @@
               </details>
               <details class="faq-item">
                 <summary>Como funcionam os vídeos de 5 segundos? <svg class="icon"><use href="#i-chevron"/></svg></summary>
-                <p>Na seção <em>Vídeos</em>, descreva a cena e o JARVIS gera um clipe de 5 segundos com áudio usando o modelo gratuito LTX 2.5 do serviço CLōD. São até 3 vídeos grátis por dia em todo o servidor — a cota é compartilhada entre os usuários e renovada à meia-noite (UTC). Para ter 3 vídeos grátis por dia só para você, conecte sua conta gratuita do CLōD na própria seção Vídeos: entre no CLōD (pode usar a mesma conta do Google), gere uma chave de API e cole no JARVIS. A chave fica salva somente no seu navegador e é usada apenas nos seus vídeos. A geração leva cerca de um minuto e você pode acompanhar o andamento na própria tela. Se a geração falhar, a vaga do dia é devolvida; o arquivo MP4 fica salvo no servidor, vinculado à sua conta, e só você pode assistir, baixar ou excluir.</p>
+                <p>Na seção <em>Vídeos</em>, descreva a cena e o JARVIS gera um clipe de 5 segundos com áudio usando o modelo gratuito LTX 2.5 do serviço CLōD. São até 3 vídeos grátis por dia em todo o servidor — a cota é compartilhada entre os usuários e renovada à meia-noite (UTC). Para ter 3 vídeos grátis por dia só para você, conecte sua conta gratuita do CLōD na própria seção Vídeos: entre no CLōD (pode usar a mesma conta do Google), gere uma chave de API e cole no JARVIS. A chave fica salva somente no seu navegador e é usada apenas nos seus vídeos. A cota gratuita é da conta CLōD conectada (3 vídeos por dia por conta, renovados à meia-noite UTC) — usar a mesma conta CLōD do servidor não dobra o limite. A geração leva cerca de um minuto e você pode acompanhar o andamento na própria tela. Se a geração falhar, a vaga do dia é devolvida; o arquivo MP4 fica salvo no servidor, vinculado à sua conta, e só você pode assistir, baixar ou excluir.</p>
               </details>
               <details class="faq-item">
                 <summary>Como faço o JARVIS analisar uma imagem? <svg class="icon"><use href="#i-chevron"/></svg></summary>

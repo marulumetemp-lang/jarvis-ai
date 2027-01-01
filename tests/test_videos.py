@@ -1183,3 +1183,93 @@ def test_reserve_request_without_global_limit_is_separate(tmp_path):
     assert db.count_requests("cli-b", "video_own", since) == 1
     assert db.count_requests_global("video", since) == 1
     assert db.count_requests_global("video_own", since) == 1
+
+
+def test_clod_real_free_limit_402_maps_to_daily_quota_message():
+    # A API real do CLōD responde 402 insufficient_quota com esta mensagem quando os
+    # 3 vídeos grátis do dia da conta acabaram (em vez do 429 free_requests_exhausted).
+    payload = {
+        "error": {
+            "code": "insufficient_quota",
+            "type": "insufficient_quota",
+            "message": (
+                "Your free videos for today are used up (they reset at midnight UTC). "
+                "Insufficient balance for this video (estimated cost $0.2000). Add credit to keep generating."
+            ),
+        }
+    }
+    server = clod_video._error_from_response(_response(402, payload))
+    assert server.code == "quota"
+    assert "meia-noite (UTC)" in server.message
+    assert "sem créditos" not in server.message
+    assert "Add credit" not in server.message and "$0.2000" not in server.message
+    assert server.retry_after is not None and 0 < server.retry_after <= 86400
+
+    own = clod_video._error_from_response(_response(402, payload), own_key=True, secret=USER_KEY)
+    assert own.code == "quota"
+    assert "sua conta CLōD" in own.message and "meia-noite (UTC)" in own.message
+    assert "3 vídeos" in own.message
+    # O Retry-After do CLōD, quando presente, é respeitado.
+    with_header = clod_video._error_from_response(_response(402, payload, {"retry-after": "3600"}))
+    assert with_header.retry_after == 3600.0
+    # 402 insufficient_quota por saldo (sem falar de vídeos grátis) mantém a mensagem de créditos.
+    balance = clod_video._error_from_response(_response(
+        402, {"error": {"code": "insufficient_quota", "message": "Insufficient balance for this video"}},
+    ))
+    assert balance.code == "quota" and "sem créditos" in balance.message
+    own_balance = clod_video._error_from_response(
+        _response(402, {"error": {"code": "insufficient_quota", "message": "Insufficient balance for this video"}}),
+        own_key=True,
+    )
+    assert own_balance.code == "quota" and "sua conta CLōD" in own_balance.message
+
+
+def test_clod_own_key_specific_permission_and_budget_errors():
+    cases = {
+        "insufficient_scope": ("auth", "não tem permissão"),
+        "model_not_allowed": ("auth", "modelo de vídeo"),
+        "ip_not_allowed": ("auth", "IPs permitidos"),
+        "budget_exceeded": ("quota", "sandbox"),
+        "apikey_budget_exceeded": ("quota", "orçamento"),
+        "project_budget_exceeded": ("quota", "orçamento"),
+        "free_allowance_unavailable": ("quota", "sua conta CLōD"),
+        "human_check_required": ("quota", "verificação única"),
+    }
+    for code, (expected_code, expected_text) in cases.items():
+        res = _response(403 if expected_code == "auth" else 402, {
+            "error": {"code": code, "message": f"raw message with {USER_KEY}"},
+        })
+        err = clod_video._error_from_response(res, own_key=True, secret=USER_KEY)
+        assert err.code == expected_code, code
+        assert expected_text in err.message, (code, err.message)
+        assert USER_KEY not in err.message and USER_KEY not in (err.detail or ""), code
+        assert "raw message" not in err.message
+    # Sem chave própria, os mesmos códigos continuam com as mensagens do servidor.
+    server_scope = clod_video._error_from_response(_response(403, {"error": {"code": "insufficient_scope"}}))
+    assert server_scope.code == "auth" and "credencial" in server_scope.message
+
+
+def test_video_with_user_key_quota_exhausted_from_real_api_refunds_slot_and_keeps_server_ok(tmp_path, clod_stub):
+    settings = make_settings(tmp_path)
+    clod_stub["submit_error"] = clod_video._error_from_response(_response(402, {
+        "error": {
+            "code": "insufficient_quota",
+            "message": "Your free videos for today are used up (they reset at midnight UTC). Insufficient balance for this video.",
+        },
+    }), own_key=True, secret=USER_KEY)
+    with TestClient(create_app(settings, fake_providers()), client=("203.0.113.107", 5000)) as client:
+        created = client.post(
+            "/api/videos", json={"prompt": "Cena com a cota grátis do dia já usada"},
+            headers={"X-Clod-Key": USER_KEY},
+        )
+        assert created.status_code == 200, created.text
+        failed = wait_video(client, created.json()["video"]["id"])
+        assert failed["status"] == "failed"
+        assert failed["error"]["code"] == "quota"
+        assert "sua conta CLōD" in failed["error"]["message"]
+        assert "meia-noite (UTC)" in failed["error"]["message"]
+        assert USER_KEY not in str(failed)
+        status = client.get("/api/status").json()
+        assert status["video"]["own_today"] == 0 and status["video"]["own_remaining"] == 3
+        assert status["video"]["global_today"] == 0
+        assert status["services"]["video"]["state"] == "ok"

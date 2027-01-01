@@ -26,6 +26,62 @@ USER_KEY_AUTH_MESSAGE = (
     "A chave da sua conta CLōD foi recusada. Copie outra chave em app.clod.io/user/api-keys "
     "e conecte novamente na seção Vídeos."
 )
+FREE_EXHAUSTED_MESSAGE = (
+    "Os vídeos grátis de hoje já foram usados. O limite é renovado à meia-noite (UTC)."
+)
+OWN_KEY_FREE_EXHAUSTED_MESSAGE = (
+    "Os vídeos grátis de hoje da sua conta CLōD já foram usados (cada conta CLōD tem 3 vídeos "
+    "grátis por dia). O limite é renovado à meia-noite (UTC)."
+)
+
+# Mensagens específicas quando a chave usada é a da conta CLōD do próprio usuário.
+_OWN_KEY_ERROR_MAP: dict[str, tuple[str, str]] = {
+    "invalid_api_key": ("auth", USER_KEY_AUTH_MESSAGE),
+    "insufficient_scope": (
+        "auth",
+        "A sua chave CLōD não tem permissão para gerar vídeos (chave somente leitura ou de "
+        "faturamento). Gere uma chave com permissão de API em app.clod.io/user/api-keys.",
+    ),
+    "model_not_allowed": (
+        "auth",
+        "A sua chave CLōD não permite usar o modelo de vídeo. Ajuste as restrições da chave em "
+        "app.clod.io/user/api-keys ou gere outra chave.",
+    ),
+    "ip_not_allowed": (
+        "auth",
+        "A sua chave CLōD tem uma lista de IPs permitidos que não inclui o servidor do JARVIS. "
+        "Remova a restrição de IP em app.clod.io/user/api-keys ou gere outra chave.",
+    ),
+    "budget_exceeded": (
+        "quota",
+        "A sua chave CLōD está sem orçamento para gerar vídeos agora (chaves sandbox têm "
+        "orçamento $0). Gere uma chave comum em app.clod.io/user/api-keys.",
+    ),
+    "apikey_budget_exceeded": (
+        "quota",
+        "O orçamento diário ou mensal da sua chave CLōD foi atingido. Ajuste o orçamento em "
+        "app.clod.io/user/api-keys ou aguarde a renovação.",
+    ),
+    "project_budget_exceeded": (
+        "quota",
+        "O orçamento diário ou mensal do projeto da sua chave CLōD foi atingido. Ajuste o "
+        "orçamento em app.clod.io/user/api-keys ou aguarde a renovação.",
+    ),
+    "free_allowance_unavailable": (
+        "quota",
+        "Os vídeos grátis não estão disponíveis para a sua conta CLōD neste momento.",
+    ),
+    "human_check_required": (
+        "quota",
+        "A sua conta CLōD precisa de uma verificação única antes de liberar os vídeos grátis. "
+        "Entre em app.clod.io para concluir.",
+    ),
+    "insufficient_quota": (
+        "quota",
+        "A sua conta CLōD está sem créditos para gerar vídeos agora. Tente novamente quando a "
+        "cota gratuita renovar.",
+    ),
+}
 
 # Mensagens seguras para o usuário final, por código de erro devolvido pela API.
 _ERROR_MAP: dict[str, tuple[str, str]] = {
@@ -44,10 +100,7 @@ _ERROR_MAP: dict[str, tuple[str, str]] = {
         "quota",
         "O serviço de vídeo precisa de uma verificação única da conta antes de liberar os vídeos grátis.",
     ),
-    "free_requests_exhausted": (
-        "quota",
-        "Os vídeos grátis de hoje já foram usados. O limite é renovado à meia-noite (UTC).",
-    ),
+    "free_requests_exhausted": ("quota", FREE_EXHAUSTED_MESSAGE),
     "rate_limit_exceeded": (
         "rate_limited",
         "Muitas solicitações ao serviço de vídeo em pouco tempo. Aguarde alguns instantes e tente novamente.",
@@ -112,6 +165,20 @@ def _retry_after(res: httpx.Response) -> float | None:
         return None
 
 
+def _free_video_limit_hit(raw_code: str, raw_message: str) -> bool:
+    """True quando o CLōD recusa o vídeo porque a cota grátis do dia da conta acabou.
+
+    O CLōD pode responder 429 ``free_requests_exhausted`` ou, como observado na API real,
+    402 ``insufficient_quota`` com a mensagem "Your free videos for today are used up".
+    """
+    if raw_code in ("free_requests_exhausted", "free_allowance_exhausted"):
+        return True
+    lowered = raw_message.lower()
+    return "free" in lowered and any(
+        hint in lowered for hint in ("used up", "exhausted", "daily limit", "free videos for today")
+    )
+
+
 def _error_from_response(
     res: httpx.Response, *, own_key: bool = False, secret: str | None = None
 ) -> ClodVideoError:
@@ -125,12 +192,16 @@ def _error_from_response(
     raw_message = redact_secret(str(error.get("message") or ""), secret)
     detail = sanitize_text(f"{res.status_code} {raw_code}: {raw_message}", 240)
     retry_after = _retry_after(res)
+    if _free_video_limit_hit(raw_code, raw_message):
+        if retry_after is None:
+            retry_after = max(1.0, 86400.0 - (time.time() % 86400.0))
+        message = OWN_KEY_FREE_EXHAUSTED_MESSAGE if own_key else FREE_EXHAUSTED_MESSAGE
+        return ClodVideoError("quota", message, retry_after=retry_after, http_status=res.status_code, detail=detail)
+    if own_key and raw_code in _OWN_KEY_ERROR_MAP:
+        code, message = _OWN_KEY_ERROR_MAP[raw_code]
+        return ClodVideoError(code, message, retry_after=retry_after, http_status=res.status_code, detail=detail)
     if raw_code in _ERROR_MAP:
         code, message = _ERROR_MAP[raw_code]
-        if raw_code == "invalid_api_key" and own_key:
-            message = USER_KEY_AUTH_MESSAGE
-        if raw_code == "free_requests_exhausted" and retry_after is None:
-            retry_after = max(1.0, 86400.0 - (time.time() % 86400.0))
         return ClodVideoError(code, message, retry_after=retry_after, http_status=res.status_code, detail=detail)
     lowered = raw_message.lower()
     if "content_policy" in raw_code or "content policy" in lowered or "safety" in lowered:
