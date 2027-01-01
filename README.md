@@ -1,15 +1,92 @@
-﻿# JARVIS AI — Criado por Daniel
+﻿<a href="https://jarvis-ai-q8vm.onrender.com">
+  <img src="docs/screenshots/00-banner.png" alt="JARVIS AI — Criado por Daniel | Assistente de IA open source com visão real" width="100%">
+</a>
 
-Assistente de IA com visual **ELITE** (preto, vermelho e branco), **acesso público livre (sem senha)**, chat em tempo real, **análise de imagens por visão real (anexe uma foto e peça para o JARVIS analisar)**, geração real de imagens, voz pelo navegador (fala e escuta), histórico de conversas, painel de configurações e suporte com envio real de e-mail.
+# JARVIS AI — Criado por Daniel
 
-- **Backend:** Python + FastAPI + SQLite (arquivo local, sem servidor de banco externo).
-- **Frontend:** HTML/CSS/JavaScript puros (sem etapa de build), servidos pelo próprio FastAPI.
-- **IA:** Google Gemini pelo SDK oficial (`google-genai`) + provedores compatíveis com OpenAI (OpenAI, Groq, OpenRouter, DeepSeek ou endpoint próprio), com fallback controlado entre provedores.
-- **Imagens:** geração real pelo Gemini ou provedor compatível com OpenAI e, como último recurso gratuito já conectado, o **Pollinations** (sem chave; devolve uma imagem real gerada por difusão, com limite próprio da camada anônima).
-- **Voz:** Web Speech API nativa do navegador (`SpeechRecognition` para escutar e `speechSynthesis` para ler) — sem custo de API.
-- **Segurança:** acesso público sem senha (ou código opcional), cookies assinados, limites por minuto/dia, proteção contra abuso e cabeçalhos de segurança.
+**Assistente de IA completo, open source e pronto para usar:** chat em Markdown, **análise de imagens por visão real**, geração real de imagens, voz no navegador, histórico de conversas, suporte com e-mail e deploy gratuito no Render.
 
-> **Estado deste pacote:** publicado no Render (plano gratuito) em **https://jarvis-ai-q8vm.onrender.com** — **acesso livre para todo mundo, sem código/senha** (`JARVIS_OPEN_ACCESS=true`), com análise de imagens no chat. Como o plano é gratuito, o serviço dorme após cerca de 15 minutos sem acessos (o primeiro acesso depois disso demora ~30–60 s) e o armazenamento é efêmero. Este README traz o passo a passo para publicar em outro lugar, migrar ou ativar disco persistente.
+<p>
+  <a href="https://jarvis-ai-q8vm.onrender.com"><img src="https://img.shields.io/badge/Demo%20ao%20vivo-jarvis--ai--q8vm.onrender.com-ff2020?style=for-the-badge&logo=render&logoColor=white" alt="Demo ao vivo no Render"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/Licen%C3%A7a-MIT-22c55e?style=for-the-badge" alt="Licença MIT"></a>
+  <a href="https://github.com/marulumetemp-lang/jarvis-ai/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/marulumetemp-lang/jarvis-ai/ci.yml?branch=main&style=for-the-badge&label=CI" alt="Status do CI"></a>
+  <a href="CONTRIBUTING.md"><img src="https://img.shields.io/badge/PRs-bem--vindos-ff2020?style=for-the-badge" alt="PRs bem-vindos"></a>
+</p>
+
+<p>
+  <img src="https://img.shields.io/badge/Python-3.11%2B-3776AB?style=flat-square&logo=python&logoColor=white" alt="Python 3.11+">
+  <img src="https://img.shields.io/badge/FastAPI-0.170-009688?style=flat-square&logo=fastapi&logoColor=white" alt="FastAPI">
+  <img src="https://img.shields.io/badge/Google%20Gemini-multimodal-4285F4?style=flat-square&logo=google&logoColor=white" alt="Google Gemini">
+  <img src="https://img.shields.io/badge/SQLite-local-003B57?style=flat-square&logo=sqlite&logoColor=white" alt="SQLite">
+  <img src="https://img.shields.io/badge/Frontend-HTML%20%2B%20CSS%20%2B%20JS-F7DF1E?style=flat-square&logo=javascript&logoColor=black" alt="HTML, CSS e JavaScript puros">
+  <img src="https://img.shields.io/badge/Docker-pronto-2496ED?style=flat-square&logo=docker&logoColor=white" alt="Docker">
+  <img src="https://img.shields.io/badge/Testes-63%20passando-0A9EDC?style=flat-square&logo=pytest&logoColor=white" alt="63 testes passando">
+</p>
+
+**[▶ Abrir o demo ao vivo](https://jarvis-ai-q8vm.onrender.com)** · [Funcionalidades](#1-funcionalidades) · [Executar localmente](#4-instalação-e-execução-local) · [API](#13-resumo-da-api-somente-para-manutenção) · [Contribuir](CONTRIBUTING.md) · [English overview](#english-overview)
+
+> [!NOTE]
+> **Demo pública e gratuita:** o site abre sem login (`JARVIS_OPEN_ACCESS=true`). No plano gratuito do Render, a instância dorme após ~15 minutos sem acessos e o primeiro acesso depois disso pode levar de 30 a 60 segundos. Para uso contínuo, rode localmente ou faça seu próprio deploy.
+
+## Por que o JARVIS AI se destaca
+
+| | |
+| --- | --- |
+| **👁️ Visão real no chat** | Anexe uma imagem pelo clipe ou cole com `Ctrl+V` (PNG, JPG ou WEBP até 5 MB). O modelo multimodal descreve o conteúdo de verdade, e as **2 imagens mais recentes** continuam no contexto da conversa. |
+| **🧠 Vários provedores, fallback de verdade** | Google Gemini pelo SDK oficial + OpenAI, Groq, OpenRouter, DeepSeek e endpoints compatíveis. Cada provedor é tentado uma vez, com cooldown e mensagem específica quando a cota acaba. |
+| **🎨 Imagens geradas de verdade** | Geração real com validação dos bytes mágicos, galeria e download. Se o provedor principal falhar, cai automaticamente para o Pollinations gratuito — sem simulação. |
+| **🎙️ Voz sem custo de API** | Ditado pelo microfone e leitura das respostas com a Web Speech API do navegador, com escolha de voz, velocidade e leitura automática opcional. |
+| **🔐 Seguro e isolado por navegador** | Cookies assinados `HttpOnly`, conversas e uploads privados de cada navegador, limites por minuto/dia, CSP restritiva, validação de bytes e segredos somente no backend. |
+| **🚀 Deploy gratuito em minutos** | `Dockerfile` + `render.yaml` com health check e plano free. Também roda localmente com Python e SQLite, sem banco externo e sem etapa de build no frontend. |
+
+## Veja em ação
+
+| Chat com análise real de imagem | Estúdio de geração de imagens |
+| --- | --- |
+| ![Chat do JARVIS analisando uma imagem com fundo vermelho e quadrado azul central](docs/screenshots/02-vision-analysis.png) | ![Estúdio de imagens gerando um farol ao pôr do sol](docs/screenshots/03-image-studio.png) |
+| *A imagem de teste (fundo vermelho, quadrado azul) é descrita corretamente pelo Gemini com visão real.* | *Imagem real gerada via Pollinations após o fallback automático de provedores.* |
+
+| Tela inicial (desktop) | Layout responsivo no celular |
+| --- | --- |
+| ![Tela inicial do JARVIS AI com o visual preto, vermelho e branco](docs/screenshots/01-welcome.png) | <img src="docs/screenshots/04-mobile.png" alt="Layout mobile do JARVIS AI" width="230"> |
+| *Visual ELITE: preto, vermelho e branco, com fontes locais Syne, Manrope e JetBrains Mono.* | *A mesma experiência no celular, sem rolagem horizontal.* |
+
+## Arquitetura em um relance
+
+```mermaid
+flowchart LR
+  B["Navegador<br/>HTML + CSS + JS + Voz"] -->|"HTTPS / JSON"| A["FastAPI<br/>rotas, cookies, limites e CSP"]
+  A --> S["Serviços<br/>chat · visão · uploads · imagens · suporte"]
+  S --> R["Roteador de provedores<br/>prioridade · fallback · cooldown"]
+  R --> G["Google Gemini<br/>chat, visão e imagens"]
+  R --> O["OpenAI / Groq / OpenRouter<br/>DeepSeek / endpoint próprio"]
+  R --> P["Pollinations<br/>imagens gratuitas"]
+  A --> DB[("SQLite<br/>conversas, uso, tickets")]
+  A --> F["data/<br/>uploads · generated"]
+  A --> M["SMTP<br/>suporte por e-mail"]
+```
+
+**Stack:** Python 3.11+ · FastAPI · SQLite · `google-genai` · SDK OpenAI · HTML/CSS/JavaScript puros · Web Speech API · Docker · Render · pytest.
+
+## Qualidade e testes
+
+- **63 testes automatizados offline** (2 testes ao vivo opcionais, pulados por padrão) cobrindo acesso, upload/visão, privacidade, fallback, cotas, limites, imagens, suporte e roteamento.
+- Nenhum teste comum acessa a internet ou gasta cota; os provedores são substituídos por fakes em `tests/conftest.py`.
+- CI no GitHub Actions roda a suíte em Python 3.12 a cada push/PR.
+- Verificação ao vivo no Render: análise real de imagem com `gemini-3.5-flash-lite` (cores e formas corretas), follow-up mantendo a imagem no contexto, isolamento entre navegadores (404 para terceiros) e geração real de imagem via fallback.
+
+```powershell
+python -m pip install -r requirements-dev.txt
+python -m pytest -q
+```
+
+## Para quem é
+
+- Quem quer **um assistente de IA próprio**, com visão, voz, imagens e suporte, sem começar do zero.
+- Quem estuda **aplicações full-stack de IA**: backend assíncrono, fallback entre provedores, segurança de uploads e deploy em contêiner.
+- Quem quer **usar como base** para um produto ou projeto pessoal: a arquitetura é modular, o código é legível e a licença é MIT.
+
+**Contribuições são muito bem-vindas!** Veja [CONTRIBUTING.md](CONTRIBUTING.md), as ideias de primeiras contribuições e abra uma issue com sua proposta.
 
 ---
 
@@ -74,6 +151,12 @@ jarvis-ai/
 │   ├── js/app.js            # Lógica da interface
 │   ├── fonts/               # Fontes locais (Syne, Manrope, JetBrains Mono)
 │   └── img/favicon.svg
+├── docs/
+│   └── screenshots/         # Banner e capturas de tela usadas no README
+├── .github/
+│   ├── workflows/ci.yml     # CI: pytest em Python 3.12
+│   ├── ISSUE_TEMPLATE/      # Modelos de bug e sugestão
+│   └── pull_request_template.md
 ├── tests/                   # Testes automatizados (pytest, provedores falsos, sem rede)
 ├── data/                    # Criado em execução: jarvis.db + generated/ + uploads/ (ignorado pelo git)
 ├── run.py                   # Inicialização do servidor (Uvicorn)
@@ -81,6 +164,10 @@ jarvis-ai/
 ├── requirements.txt         # Dependências de execução
 ├── requirements-dev.txt     # Dependências + pytest
 ├── .env.example             # Modelo de configuração (sem segredos)
+├── LICENSE                  # Licença MIT
+├── CONTRIBUTING.md          # Como contribuir e rodar os testes
+├── SECURITY.md              # Política de segurança
+├── CHANGELOG.md             # Histórico de versões
 ├── .gitignore / .dockerignore
 ├── Dockerfile               # Imagem pronta para deploy
 ├── render.yaml              # Blueprint de deploy no Render (Docker, grátis por padrão)
@@ -400,7 +487,7 @@ docker run -d --name jarvis-ai -p 8000:8000 \
 
 O projeto inclui um **Blueprint** (`render.yaml`) que já configura o serviço Docker, o health check, as variáveis não secretas e o `JARVIS_SECRET_KEY` gerado aleatoriamente pela plataforma. A configuração padrão usa o **plano gratuito (`plan: free`)**, com endereço permanente `https://<nome>.onrender.com` e sem custo.
 
-1. Envie o projeto para um repositório **privado** no GitHub (o `.gitignore` já protege `.env` e `data/`).
+1. Envie o projeto para um repositório no GitHub — público (recomendado para projetos open source) ou privado, se preferir. O `.gitignore` já protege `.env` e `data/`. O repositório oficial deste projeto está em **https://github.com/marulumetemp-lang/jarvis-ai**; use-o como fork ou modelo.
 2. No Render, clique em **New → Blueprint Instance**, conecte o repositório e aplique o blueprint.
 3. O blueprint já define `JARVIS_OPEN_ACCESS=true` (acesso público sem senha). Quando o Render pedir os valores das variáveis marcadas com `sync: false`, informe:
    - `GEMINI_API_KEY`: sua chave do Google AI Studio.
@@ -492,8 +579,10 @@ sudo certbot --nginx -d seu-dominio.com
 ### Checklist pós-publicação
 
 - [ ] `https://seu-endereco/api/health` responde `{"status":"ok",...}`.
-- [ ] Sem cookie de sessão, `GET /api/status` responde `401`.
-- [ ] Login com o código funciona e o cookie aparece como `HttpOnly`/`Secure`.
+- [ ] `GET /api/auth/status` mostra `open_access: true` e `authenticated: true` (ou `required: true` se o login estiver ativo).
+- [ ] Sem cookie de sessão, `GET /api/status` responde `200` com acesso público, ou `401` com login ativo.
+- [ ] Com login ativo (`JARVIS_OPEN_ACCESS=false`), o código correto entra e o cookie aparece como `HttpOnly`/`Secure`.
+- [ ] Upload e análise de imagem: anexe uma imagem e confirme que a resposta descreve o conteúdo real.
 - [ ] Uma mensagem de chat real responde e mostra uso medido quando informado.
 - [ ] O painel de configurações mostra os provedores configurados corretamente e não exibe chaves.
 - [ ] Imagens: com um provedor de imagem com cota, gera e baixa; sem cota, mostra o erro específico.
@@ -506,7 +595,7 @@ sudo certbot --nginx -d seu-dominio.com
 
 | Sintoma | Causa provável | Solução |
 | --- | --- | --- |
-| `401 unauthorized` em todas as rotas | Sem login ou cookie de sessão inválido/expirado. | Faça login novamente. Se reiniciou o servidor sem `JARVIS_SECRET_KEY`, as sessões antigas caem: defina uma chave fixa. |
+| `401 unauthorized` em todas as rotas | Apenas com login ativo (`JARVIS_OPEN_ACCESS=false`): sem login ou cookie de sessão inválido/expirado. | Faça login novamente. Se reiniciou o servidor sem `JARVIS_SECRET_KEY`, as sessões antigas caem: defina uma chave fixa. Para acesso público, use `JARVIS_OPEN_ACCESS=true`. |
 | `503 access_not_configured` no navegador | `JARVIS_OPEN_ACCESS` desligado, `JARVIS_ACCESS_CODE` vazio e acesso não é local direto (ou há cabeçalho de proxy). | Defina `JARVIS_OPEN_ACCESS=true` (acesso público) ou `JARVIS_ACCESS_CODE` no `.env`/painel e reinicie. |
 | `503 vision_not_configured` ao analisar imagem | Nenhum provedor configurado aceita imagens (ex.: só há provedor texto ou `OPENAI_VISION=false`). | Configure `GEMINI_API_KEY` ou um provedor compatível com visão (`OPENAI_VISION=true`); o texto puro continua funcionando. |
 | Upload de imagem recusado (`413`/`422`) | Arquivo maior que 5 MB, formato fora de PNG/JPG/WEBP ou base64 inválido. | Reduza a imagem (até 5 MB) e envie em PNG, JPG ou WEBP. |
@@ -573,8 +662,41 @@ A documentação interativa (`/docs`, `/openapi.json`) fica desativada de propó
 
 ---
 
+## English overview
+
+**JARVIS AI — Created by Daniel** is an open-source, full-stack AI assistant built with **Python, FastAPI, SQLite, and vanilla HTML/CSS/JavaScript**. It ships with:
+
+- **Markdown chat** with conversation history, per-browser isolation, copy button, text-to-speech and retry on failure.
+- **Real multimodal image understanding:** attach a PNG/JPG/WEBP image (up to 5 MB) via the paperclip or `Ctrl+V`; the image is sent to Gemini (or any vision-capable OpenAI-compatible provider) and the two most recent images stay in the conversation context. Uploads are private to the browser that sent them and expire after 3 days.
+- **Real image generation** through Gemini or OpenAI-compatible image models, with automatic fallback to the free Pollinations endpoint (no simulated results).
+- **Multi-provider routing** across Google Gemini, OpenAI, Groq, OpenRouter, DeepSeek and custom endpoints, with priority, single retry on transient errors, cooldowns and an explicit quota-exhausted message.
+- **Browser voice** using the Web Speech API for dictation and read-aloud, with no API cost.
+- **Security and limits:** signed `HttpOnly` cookies, optional access code or public open access, per-minute and daily limits, concurrency caps, magic-byte upload validation, restrictive CSP and no secrets in the frontend or logs.
+- **Free-tier deployment:** Dockerfile + `render.yaml` blueprint, plus an offline pytest suite with 63 tests and GitHub Actions CI.
+
+**Live demo (free Render tier — may take 30–60 s to wake up):** https://jarvis-ai-q8vm.onrender.com
+
+**Run locally:** install Python 3.11+, copy `.env.example` to `.env`, set `GEMINI_API_KEY`, then:
+
+```bash
+pip install -r requirements-dev.txt
+python run.py
+```
+
+**Tests:** `python -m pytest -q` (offline; 2 optional live tests are skipped by default).
+
+**Docs and contributing:** the full documentation below is in Portuguese. See [CONTRIBUTING.md](CONTRIBUTING.md) for development setup and [SECURITY.md](SECURITY.md) for reporting vulnerabilities. Licensed under the [MIT License](LICENSE).
+
+---
+
 ## 15. Créditos
 
 **JARVIS AI — Criado por Daniel.** Interface inspirada no estilo visual do projeto `elite-motors` (preto, vermelho e branco; fontes Syne, Manrope e JetBrains Mono locais).
 
 Dependências principais: FastAPI, Uvicorn, google-genai, openai, httpx, python-dotenv, pytest.
+
+---
+
+## 16. Licença
+
+Distribuído sob a licença **MIT** — veja [LICENSE](LICENSE). Você pode usar, copiar, modificar e distribuir, inclusive comercialmente, mantendo o aviso de copyright.

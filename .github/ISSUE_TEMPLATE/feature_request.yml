@@ -1,0 +1,34 @@
+name: Sugestão de funcionalidade
+description: Proponha uma melhoria ou nova funcionalidade para o JARVIS AI
+title: "[Ideia]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Qual problema isso resolve?
+      description: Explique a necessidade ou limitação atual.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Solução proposta
+      description: Como você imagina a funcionalidade funcionando?
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternativas consideradas (opcional)
+    validations:
+      required: false
+  - type: checkboxes
+    id: contribution
+    attributes:
+      label: Contribuição
+      options:
+        - label: Posso ajudar a implementar ou testar esta ideia.
+          required: false
+        - label: Estou disposto(a) a seguir o CONTRIBUTING.md e a licença MIT do projeto.
+          required: false
