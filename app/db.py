@@ -81,6 +81,10 @@ CREATE TABLE IF NOT EXISTS videos (
     status TEXT NOT NULL,
     error_code TEXT,
     error_message TEXT,
+    story_id TEXT,
+    story_title TEXT,
+    scene_number INTEGER,
+    continued INTEGER NOT NULL DEFAULT 0,
     created_at REAL NOT NULL,
     updated_at REAL NOT NULL,
     completed_at REAL,
@@ -177,6 +181,19 @@ class Database:
             columns = {row["name"] for row in conn.execute("PRAGMA table_info(messages)").fetchall()}
             if "image_id" not in columns:
                 conn.execute("ALTER TABLE messages ADD COLUMN image_id TEXT")
+            # Migração suave para bancos criados antes das histórias em cenas nos vídeos.
+            video_columns = {row["name"] for row in conn.execute("PRAGMA table_info(videos)").fetchall()}
+            for name, ddl in (
+                ("story_id", "TEXT"),
+                ("story_title", "TEXT"),
+                ("scene_number", "INTEGER"),
+                ("continued", "INTEGER NOT NULL DEFAULT 0"),
+            ):
+                if name not in video_columns:
+                    conn.execute(f"ALTER TABLE videos ADD COLUMN {name} {ddl}")
+            conn.execute(
+                "CREATE INDEX IF NOT EXISTS idx_video_story ON videos(client_id, story_id, scene_number)"
+            )
             conn.commit()
 
     # ------------------------------------------------------------------ conversas
@@ -485,24 +502,43 @@ class Database:
     def add_video(
         self, *, client_id: str, prompt: str, provider: str, model: str | None,
         seconds: int | None, status: str = "queued", video_id: str | None = None,
+        story_id: str | None = None, story_title: str | None = None,
+        scene_number: int | None = None, continued: bool = False,
     ) -> dict[str, Any]:
         video_id = video_id or uuid.uuid4().hex
         now = time.time()
         with closing(self._connect()) as conn, conn:
             conn.execute(
                 """
-                INSERT INTO videos (id, client_id, prompt, provider, model, seconds, status, created_at, updated_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                INSERT INTO videos (
+                    id, client_id, prompt, provider, model, seconds, status,
+                    story_id, story_title, scene_number, continued, created_at, updated_at
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
-                (video_id, client_id, prompt, provider, model, seconds, status, now, now),
+                (video_id, client_id, prompt, provider, model, seconds, status,
+                 story_id, story_title, scene_number, 1 if continued else 0, now, now),
             )
         return {
             "id": video_id, "client_id": client_id, "prompt": prompt, "provider": provider, "model": model,
             "seconds": seconds, "status": status, "progress": 0, "created_at": now, "updated_at": now,
             "job_id": None, "file_name": None, "mime": None, "size_bytes": None, "width": None,
             "height": None, "duration_seconds": None, "error_code": None, "error_message": None,
-            "completed_at": None, "latency_ms": None,
+            "story_id": story_id, "story_title": story_title, "scene_number": scene_number,
+            "continued": bool(continued), "completed_at": None, "latency_ms": None,
         }
+
+    def next_scene_number(self, client_id: str, story_id: str) -> int:
+        """Próximo número de cena da história (ignora tentativas que falharam)."""
+        with closing(self._connect()) as conn:
+            row = conn.execute(
+                """
+                SELECT COALESCE(MAX(scene_number), 0) AS n FROM videos
+                WHERE client_id = ? AND story_id = ? AND status != 'failed'
+                """,
+                (client_id, story_id),
+            ).fetchone()
+        return int(row["n"] or 0) + 1
 
     _VIDEO_UPDATE_FIELDS = frozenset({
         "job_id", "file_name", "mime", "size_bytes", "width", "height", "duration_seconds", "progress",

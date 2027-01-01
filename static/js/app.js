@@ -78,6 +78,11 @@
     videoPollStartedAt: 0,
     videoProcessingTimer: null,
     videoProcessingStart: 0,
+    videoStory: null,
+    videoStoryMode: 'new',
+    videoStoryOwnerKey: '',
+    videoStorySaved: 'ok',
+    videoSubmission: null,
     view: 'chat',
     typingTimer: null,
     typingSlowTimer: null,
@@ -558,6 +563,7 @@
     stopListening(true);
     try {
       await Promise.all([loadModels(), loadStatus(), loadConversations()]);
+      loadVideoStory();
       await Promise.all([loadImages(), loadVideos(), restoreConversation()]);
       startStatusPolling();
     } catch (err) {
@@ -587,6 +593,11 @@
     state.lastImage = null;
     state.lastVideo = null;
     state.failedText = null;
+    state.videoStory = null;
+    state.videoStoryMode = 'new';
+    state.videoStoryOwnerKey = '';
+    state.videoStorySaved = 'ok';
+    state.videoSubmission = null;
     clearUpload();
     clearVideoAlert();
     const videoResult = $('#videoResult');
@@ -595,6 +606,7 @@
     renderConversations();
     renderGallery();
     renderVideoGallery();
+    renderVideoStory();
     newChat(false);
     if (res) state.auth = authFromPayload(res);
     if (state.auth.authenticated) {
@@ -2152,6 +2164,200 @@
   const VIDEO_POLL_MS = 2500;
   const VIDEO_POLL_MAX_MS = 8 * 60 * 1000;
   const VIDEO_POLL_MAX_FAILURES = 8;
+  const VIDEO_PROMPT_PLACEHOLDER = 'Ex.: Um barco de papel vermelho flutuando em um lago calmo ao nascer do sol, câmera lenta, cinematográfico';
+  const VIDEO_CONTINUE_PLACEHOLDER = 'Ex.: O barco chega à margem e uma criança o recolhe enquanto o sol termina de nascer';
+  // A história em cenas fica no próprio navegador (localStorage): sobrevive a recargas,
+  // ao spin-down do Render Free e à troca de dia sem precisar de banco persistente no servidor.
+  const VIDEO_STORY_PREFIX = 'jarvis.videoStory.v1:';
+  const VIDEO_STORY_ID_RE = /^[a-f0-9]{16,32}$/;
+  const VIDEO_FRAME_RE = /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/]+={0,2}$/;
+  // Os mesmos limites do backend (VIDEO_STORY_FRAME_MAX_BYTES/CHARS em app/config.py).
+  const VIDEO_FRAME_MAX_BYTES = 380 * 1024;
+  const VIDEO_FRAME_MAX_CHARS = Math.floor(VIDEO_FRAME_MAX_BYTES * 4 / 3) + 512;
+
+  function newVideoStoryId() {
+    const bytes = new Uint8Array(16);
+    if (window.crypto && typeof window.crypto.getRandomValues === 'function') {
+      window.crypto.getRandomValues(bytes);
+    } else {
+      for (let i = 0; i < bytes.length; i += 1) bytes[i] = Math.floor(Math.random() * 256);
+    }
+    return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+  }
+
+  function videoStoryTitle(prompt) {
+    const clean = String(prompt || '').replace(/\s+/g, ' ').trim();
+    if (clean.length <= 64) return clean;
+    return clean.slice(0, 63).trimEnd() + '…';
+  }
+
+  function normalizeVideoStory(raw) {
+    if (!raw || typeof raw !== 'object') return null;
+    const id = String(raw.id || '').toLowerCase();
+    if (!VIDEO_STORY_ID_RE.test(id)) return null;
+    const title = String(raw.title || '').replace(/\s+/g, ' ').trim().slice(0, 80);
+    if (!title) return null;
+    const sceneCount = Number(raw.sceneCount);
+    if (!Number.isInteger(sceneCount) || sceneCount < 1 || sceneCount > 999) return null;
+    const lastPrompt = String(raw.lastPrompt || '').replace(/\s+/g, ' ').trim().slice(0, 1000);
+    let frame = typeof raw.frame === 'string' ? raw.frame : null;
+    if (frame && (frame.length > VIDEO_FRAME_MAX_CHARS || !VIDEO_FRAME_RE.test(frame))) frame = null;
+    return { id, title, sceneCount, lastPrompt, frame, updatedAt: Number(raw.updatedAt) || 0 };
+  }
+
+  function videoStoryStorageKey() {
+    const account = state.auth && state.auth.account;
+    const email = account && account.email ? String(account.email).trim().toLowerCase() : '';
+    return VIDEO_STORY_PREFIX + (email || 'local');
+  }
+
+  function loadVideoStory() {
+    state.videoStoryOwnerKey = videoStoryStorageKey();
+    let story = null;
+    try {
+      const raw = window.localStorage.getItem(state.videoStoryOwnerKey);
+      if (raw) story = normalizeVideoStory(JSON.parse(raw));
+    } catch (_) { story = null; }
+    state.videoStory = story;
+    state.videoStoryMode = story ? 'continue' : 'new';
+    state.videoStorySaved = 'ok';
+    state.videoSubmission = null;
+    renderVideoStory();
+  }
+
+  function persistVideoStory() {
+    const key = state.videoStoryOwnerKey || videoStoryStorageKey();
+    const story = state.videoStory;
+    if (!story) {
+      try { window.localStorage.removeItem(key); } catch (_) { /* ignorar */ }
+      return 'ok';
+    }
+    try {
+      window.localStorage.setItem(key, JSON.stringify(story));
+      return 'ok';
+    } catch (_) {
+      // Sem espaço para o quadro: preserva ao menos os metadados da história.
+      if (story.frame) {
+        try {
+          window.localStorage.setItem(key, JSON.stringify(Object.assign({}, story, { frame: null })));
+          return 'partial';
+        } catch (_e) { /* armazenamento indisponível */ }
+      }
+      return 'none';
+    }
+  }
+
+  function videoQuotaRemaining() {
+    const v = state.status && state.status.video ? state.status.video : null;
+    if (!v) return null;
+    if (v.enabled === false) return 0;
+    return Math.max(0, Math.min(Number(v.remaining_user) || 0, Number(v.remaining_global) || 0));
+  }
+
+  function videoGenerateLabelText() {
+    if (state.generatingVideo) return 'Gerando vídeo…';
+    const story = state.videoStory;
+    if (story && state.videoStoryMode === 'continue') {
+      return 'Continuar história (cena ' + Math.min(999, story.sceneCount + 1) + ')';
+    }
+    if (story) return 'Começar nova história (5 s)';
+    return 'Gerar vídeo (5 s)';
+  }
+
+  function setVideoStoryMode(mode) {
+    if (state.generatingVideo) return;
+    const next = mode === 'continue' && state.videoStory ? 'continue' : 'new';
+    if (next === state.videoStoryMode) return;
+    state.videoStoryMode = next;
+    clearVideoAlert();
+    renderVideoStory();
+  }
+
+  function renderVideoStory() {
+    const story = state.videoStory;
+    const mode = state.videoStoryMode;
+    const box = $('#videoStoryBox');
+    const input = $('#videoPrompt');
+    const label = $('#videoPromptLabel');
+    const hint = $('#videoStoryHint');
+    const quotaNote = $('#videoStoryQuota');
+    const remaining = videoQuotaRemaining();
+    const hasStory = !!story;
+
+    if (box) box.hidden = !hasStory;
+    if (hasStory) {
+      const titleNode = $('#videoStoryTitle');
+      if (titleNode) titleNode.textContent = story.title;
+      const scenesNode = $('#videoStoryScenes');
+      if (scenesNode) scenesNode.textContent = story.sceneCount === 1 ? '1 cena concluída' : story.sceneCount + ' cenas concluídas';
+      const lastNode = $('#videoStoryLast');
+      if (lastNode) lastNode.textContent = story.lastPrompt ? ('Última cena: “' + story.lastPrompt + '”') : '';
+      const thumb = $('#videoStoryThumb');
+      const frameImg = $('#videoStoryFrame');
+      if (thumb && frameImg) {
+        if (story.frame) {
+          if (frameImg.getAttribute('src') !== story.frame) frameImg.src = story.frame;
+          thumb.hidden = false;
+        } else {
+          frameImg.removeAttribute('src');
+          thumb.hidden = true;
+        }
+      }
+      const continueBtn = $('#videoStoryContinueBtn');
+      const newBtn = $('#videoStoryNewBtn');
+      const continueSub = $('#videoStoryContinueSub');
+      if (continueSub) {
+        const nextScene = Math.min(999, story.sceneCount + 1);
+        continueSub.textContent = 'Cena ' + nextScene + (story.frame ? ' · a partir do último quadro' : ' · pelo texto da cena anterior');
+      }
+      const activeMode = mode === 'continue' ? 'continue' : 'new';
+      if (continueBtn) {
+        continueBtn.disabled = state.generatingVideo;
+        continueBtn.classList.toggle('is-active', activeMode === 'continue');
+        continueBtn.setAttribute('aria-pressed', activeMode === 'continue' ? 'true' : 'false');
+      }
+      if (newBtn) {
+        newBtn.disabled = state.generatingVideo;
+        newBtn.classList.toggle('is-active', activeMode === 'new');
+        newBtn.setAttribute('aria-pressed', activeMode === 'new' ? 'true' : 'false');
+      }
+      if (quotaNote) {
+        const parts = [];
+        if (remaining !== null && remaining <= 0) {
+          parts.push('Você já usou os vídeos grátis de hoje. A história fica salva neste navegador para você continuar ou começar do zero depois da meia-noite (UTC).');
+        }
+        if (state.videoStorySaved === 'partial') {
+          parts.push('O último quadro não coube no armazenamento deste navegador; a próxima cena continua pela descrição da cena anterior.');
+        } else if (state.videoStorySaved === 'none') {
+          parts.push('Este navegador não permitiu salvar a história: ela vale só até você fechar a página.');
+        }
+        quotaNote.textContent = parts.join(' ');
+        quotaNote.hidden = parts.length === 0;
+      }
+    }
+
+    const continueMode = hasStory && mode === 'continue';
+    if (label) {
+      if (continueMode) label.textContent = 'Próxima cena (cena ' + Math.min(999, story.sceneCount + 1) + ')';
+      else if (hasStory) label.textContent = 'Primeira cena da nova história';
+      else label.textContent = 'Descrição do vídeo';
+    }
+    if (input) input.placeholder = continueMode ? VIDEO_CONTINUE_PLACEHOLDER : VIDEO_PROMPT_PLACEHOLDER;
+    if (hint) {
+      let text = '';
+      if (continueMode) {
+        const nextScene = Math.min(999, story.sceneCount + 1);
+        text = story.frame
+          ? 'A cena ' + nextScene + ' vai continuar a partir do último quadro da cena ' + story.sceneCount + ', mantendo personagens, cenário e estilo.'
+          : 'A cena ' + nextScene + ' vai continuar a partir da descrição da cena ' + story.sceneCount + ' (o último quadro não está disponível neste navegador).';
+      } else if (hasStory) {
+        text = 'A nova história substitui “' + story.title + '” quando o primeiro vídeo dela ficar pronto.';
+      }
+      hint.textContent = text;
+      hint.hidden = !text;
+    }
+    updateVideoFormState();
+  }
 
   function videoModelLabel(model) {
     if (!model) return '';
@@ -2211,8 +2417,10 @@
       if (v.enabled === false) blocked = true;
       else if ((Number(v.remaining_global) || 0) <= 0 || (Number(v.remaining_user) || 0) <= 0) blocked = true;
     }
+    const story = state.videoStory;
+    if (story && state.videoStoryMode === 'continue' && story.sceneCount >= 999) blocked = true;
     btn.disabled = !!state.generatingVideo || blocked;
-    if (label) label.textContent = state.generatingVideo ? 'Gerando vídeo…' : 'Gerar vídeo (5 s)';
+    if (label) label.textContent = videoGenerateLabelText();
   }
 
   function addQuotaRow(parent, label, value, max) {
@@ -2261,7 +2469,7 @@
         }
       }
     }
-    updateVideoFormState();
+    renderVideoStory();
   }
 
   function renderVideoResult(video) {
@@ -2280,6 +2488,18 @@
     if (promptNode) promptNode.textContent = video.prompt || '';
     const metaNode = $('#videoResultMeta');
     if (metaNode) metaNode.textContent = videoMetaText(video);
+    const storyNode = $('#videoResultStory');
+    if (storyNode) {
+      if (video.story_id) {
+        const title = video.story_title || 'Sua história';
+        const scene = Number(video.scene_number) || 1;
+        storyNode.textContent = 'História “' + title + '” · cena ' + scene + (video.continued ? ' · continuação' : ' · início');
+        storyNode.hidden = false;
+      } else {
+        storyNode.hidden = true;
+        storyNode.textContent = '';
+      }
+    }
     const dl = $('#videoDownloadBtn');
     if (dl) {
       dl.href = video.url + '?download=1';
@@ -2323,7 +2543,12 @@
     open.appendChild(badge);
     card.appendChild(open);
     const overlay = make('div', 'gallery-overlay');
-    overlay.appendChild(make('span', 'gallery-prompt', video.prompt || ''));
+    const caption = make('div', 'gallery-caption');
+    if (video.story_id && video.scene_number) {
+      caption.appendChild(make('span', 'video-scene-tag', 'Cena ' + video.scene_number + (video.continued ? ' · continuação' : '')));
+    }
+    caption.appendChild(make('span', 'gallery-prompt', video.prompt || ''));
+    overlay.appendChild(caption);
     const actions = make('div', 'gallery-actions');
     const dl = document.createElement('a');
     dl.className = 'gallery-btn';
@@ -2369,7 +2594,7 @@
     clearNode(box);
     if (hint) hint.textContent = state.videos.length ? ('Mostrando ' + state.videos.length + ' de até 24 vídeos recentes') : '';
     if (!state.videos.length) {
-      box.appendChild(make('div', 'gallery-empty', 'Nenhum vídeo gerado ainda. Descreva uma cena acima e clique em “Gerar vídeo (5 s)” — são até 3 vídeos grátis por dia no servidor.'));
+      box.appendChild(make('div', 'gallery-empty', 'Nenhum vídeo gerado ainda neste servidor. Descreva uma cena acima e clique no botão para gerar — são até 3 vídeos grátis por dia no servidor.'));
       return;
     }
     for (const video of state.videos) {
@@ -2449,8 +2674,93 @@
     state.videoPollStartedAt = Date.now();
     state.videoPollTimer = null;
     showVideoProcessing(video);
-    updateVideoFormState();
+    renderVideoStory();
     pollVideoOnce(video.id, token);
+  }
+
+  function fetchVideoFrame(url) {
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), 12000);
+    return fetch(url, { credentials: 'same-origin', signal: controller.signal })
+      .then((res) => (res.ok ? res.blob() : null))
+      .then((blob) => {
+        if (!blob || !blob.size || blob.size > VIDEO_FRAME_MAX_BYTES) return null;
+        if (blob.type && blob.type.indexOf('image/') !== 0) return null;
+        return new Promise((resolve) => {
+          const reader = new FileReader();
+          reader.onload = () => {
+            const value = typeof reader.result === 'string' ? reader.result : '';
+            resolve(value.length <= VIDEO_FRAME_MAX_CHARS && VIDEO_FRAME_RE.test(value) ? value : null);
+          };
+          reader.onerror = () => resolve(null);
+          reader.readAsDataURL(blob);
+        });
+      })
+      .catch(() => null)
+      .finally(() => window.clearTimeout(timer));
+  }
+
+  function reconcileVideoStory(videos) {
+    const list = (Array.isArray(videos) ? videos : []).filter((v) => {
+      if (!v || v.status !== 'ok') return false;
+      if (!VIDEO_STORY_ID_RE.test(String(v.story_id || '').toLowerCase())) return false;
+      const scene = Number(v.scene_number);
+      return Number.isInteger(scene) && scene >= 1 && scene <= 999;
+    });
+    if (!list.length) return null;
+    const local = state.videoStory;
+    if (!local) return list[0];
+    const same = list
+      .filter((v) => String(v.story_id).toLowerCase() === local.id)
+      .sort((a, b) => Number(b.scene_number) - Number(a.scene_number))[0];
+    if (same) {
+      const scene = Number(same.scene_number);
+      if (scene > local.sceneCount) return same;
+      // Mesma cena, mas sem quadro salvo (ex.: falhou ao baixar): tenta buscá-lo de novo.
+      if (scene === local.sceneCount && !local.frame) return same;
+      return null;
+    }
+    // Nenhum vídeo da história local no servidor: adota a história mais recente se ela
+    // foi concluída depois que a história local foi salva (ex.: cena terminou com a página fechada).
+    const newest = list[0];
+    const newestAt = Date.parse(newest.completed_at_iso || newest.created_at_iso || '') || 0;
+    const localAt = Number(local.updatedAt) || 0;
+    if (newestAt && newestAt > localAt) return newest;
+    return null;
+  }
+
+  async function completeVideoStory(video) {
+    if (!video || !video.id) return;
+    const sub = state.videoSubmission && state.videoSubmission.videoId === video.id ? state.videoSubmission : null;
+    if (sub) state.videoSubmission = null;
+    const storyId = String((sub && sub.storyId) || video.story_id || '').toLowerCase();
+    if (!VIDEO_STORY_ID_RE.test(storyId)) return;
+    const existing = state.videoStory;
+    const sceneNumber = Number((sub && sub.sceneNumber) || video.scene_number) || 0;
+    if (!Number.isInteger(sceneNumber) || sceneNumber < 1 || sceneNumber > 999) return;
+    if (existing && existing.id === storyId && existing.sceneCount > sceneNumber) return;
+    const title = String((sub && sub.title) || video.story_title || videoStoryTitle(video.prompt || ''))
+      .replace(/\s+/g, ' ').trim().slice(0, 80);
+    const next = {
+      id: storyId,
+      title: title || 'Minha história',
+      sceneCount: sceneNumber,
+      lastPrompt: String(video.prompt || '').replace(/\s+/g, ' ').trim().slice(0, 1000),
+      frame: null,
+      updatedAt: Date.now(),
+    };
+    state.videoStory = next;
+    state.videoStoryMode = 'continue';
+    state.videoStorySaved = persistVideoStory();
+    renderVideoStory();
+    if (!video.frame_url) return;
+    const frame = await fetchVideoFrame(video.frame_url);
+    if (!frame) return;
+    const current = state.videoStory;
+    if (!current || current.id !== next.id || current.sceneCount !== next.sceneCount) return;
+    current.frame = frame;
+    state.videoStorySaved = persistVideoStory();
+    renderVideoStory();
   }
 
   function finishVideoSuccess(video, token) {
@@ -2460,7 +2770,8 @@
     state.generatingVideo = false;
     clearVideoAlert();
     renderVideoResult(video);
-    updateVideoFormState();
+    renderVideoStory();
+    if (video.story_id) completeVideoStory(video).catch(() => {});
     loadStatus().catch(() => {});
     toast('Vídeo pronto!', 'ok');
     if (state.view === 'videos') {
@@ -2476,9 +2787,11 @@
     stopVideoPolling();
     stopVideoProcessingUI();
     state.generatingVideo = false;
+    state.videoSubmission = null;
     const err = (video && video.error) || {};
     videoAlert(err.message || 'Não foi possível gerar o vídeo. Tente novamente.', 'err');
-    updateVideoFormState();
+    renderVideoGallery();
+    renderVideoStory();
     loadStatus().catch(() => {});
   }
 
@@ -2487,9 +2800,10 @@
     stopVideoPolling();
     stopVideoProcessingUI();
     state.generatingVideo = false;
+    state.videoSubmission = null;
     videoAlert(message, 'err');
     renderVideoGallery();
-    updateVideoFormState();
+    renderVideoStory();
     loadStatus().catch(() => {});
   }
 
@@ -2545,8 +2859,13 @@
       stopVideoPolling();
       stopVideoProcessingUI();
       state.generatingVideo = false;
-      updateVideoFormState();
+      state.videoSubmission = null;
+      renderVideoStory();
     }
+    // Se uma cena terminou com a página fechada/recarregada, sincroniza a história local
+    // com o vídeo concluído mais recente do servidor (metadados e último quadro).
+    const pendingStory = reconcileVideoStory(state.videos);
+    if (pendingStory) completeVideoStory(pendingStory).catch(() => {});
   }
 
   async function submitVideo(evt) {
@@ -2580,24 +2899,54 @@
       videoAlert('Você atingiu o limite diário de ' + formatNumber(v.daily_per_user) + ' vídeos grátis. O limite é renovado à meia-noite (UTC).', 'warn');
       return;
     }
+    const story = state.videoStory;
+    const continueStory = !!(story && state.videoStoryMode === 'continue');
+    let storyPayload = null;
+    let submission = null;
+    if (continueStory) {
+      const nextScene = story.sceneCount + 1;
+      if (nextScene > 999) {
+        videoAlert('Esta história atingiu o limite de 999 cenas. Escolha “Começar do zero” para iniciar uma nova história.', 'warn');
+        return;
+      }
+      storyPayload = { id: story.id, title: story.title, scene_number: nextScene };
+      if (story.lastPrompt) storyPayload.previous_scene = story.lastPrompt;
+      if (story.frame) storyPayload.start_frame = story.frame;
+      submission = { mode: 'continue', storyId: story.id, title: story.title, sceneNumber: nextScene, videoId: null };
+    } else {
+      // "Começar do zero" (ou primeira história): só substitui a história atual quando o vídeo ficar pronto.
+      const newId = newVideoStoryId();
+      const title = videoStoryTitle(prompt) || 'Minha história';
+      storyPayload = { id: newId, title, scene_number: 1 };
+      submission = { mode: 'new', storyId: newId, title, sceneNumber: 1, videoId: null };
+    }
     state.generatingVideo = true;
-    updateVideoFormState();
+    renderVideoStory();
     showVideoProcessing({ status: 'queued', progress: 0 });
     try {
-      const data = await api('/api/videos', { method: 'POST', body: { prompt }, timeout: 30000 });
+      const data = await api('/api/videos', { method: 'POST', body: { prompt, story: storyPayload }, timeout: 30000 });
       const video = data && data.video;
       if (!video) throw new Error('O servidor não retornou o vídeo criado.');
+      submission.videoId = video.id;
+      state.videoSubmission = submission;
       mergeVideo(video);
       startVideoPolling(video);
       loadStatus().catch(() => {});
     } catch (err) {
-      if (err && err.status === 401) { updateVideoFormState(); return; }
+      if (err && err.status === 401) {
+        state.generatingVideo = false;
+        state.videoSubmission = null;
+        stopVideoProcessingUI();
+        renderVideoStory();
+        return;
+      }
       state.generatingVideo = false;
+      state.videoSubmission = null;
       stopVideoProcessingUI();
       let message = friendlyError(err);
       if (err && err.retryAfter) message += ' Estimativa de liberação: ' + formatDuration(err.retryAfter) + '.';
       videoAlert(message, 'err');
-      updateVideoFormState();
+      renderVideoStory();
       loadStatus().catch(() => {});
     }
   }
@@ -2712,7 +3061,7 @@
       updateVideoCounter();
       renderServiceUI();
       renderVideoGallery();
-      updateVideoFormState();
+      renderVideoStory();
     }
     if (view === 'support') renderEmailNote();
     if (view === 'chat') {
@@ -2993,6 +3342,10 @@
         if (btn.dataset.action === 'open-video') openVideo(btn.dataset.id);
       });
     }
+    const videoStoryContinueBtn = $('#videoStoryContinueBtn');
+    if (videoStoryContinueBtn) videoStoryContinueBtn.addEventListener('click', () => setVideoStoryMode('continue'));
+    const videoStoryNewBtn = $('#videoStoryNewBtn');
+    if (videoStoryNewBtn) videoStoryNewBtn.addEventListener('click', () => setVideoStoryMode('new'));
 
     const supportForm = $('#supportForm');
     if (supportForm) supportForm.addEventListener('submit', submitSupport);

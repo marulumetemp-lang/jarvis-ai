@@ -9,7 +9,7 @@
   <title>Política de privacidade — JARVIS AI</title>
   <link rel="icon" type="image/svg+xml" href="/static/img/favicon.svg">
   <link rel="stylesheet" href="/static/fonts/fonts.css">
-  <link rel="stylesheet" href="/static/css/style.css?v=20270101-3">
+  <link rel="stylesheet" href="/static/css/style.css?v=20270101-4">
 </head>
 <body class="legal-body">
   <main class="legal-page">
@@ -42,16 +42,17 @@
       <ul>
         <li>Suas conversas e mensagens (incluindo as respostas do assistente);</li>
         <li>Os prompts e as imagens geradas, além das imagens que você envia para análise;</li>
-        <li>Os prompts e os arquivos MP4 dos vídeos curtos gerados;</li>
+        <li>Os prompts e os arquivos MP4 dos vídeos curtos gerados, além do último quadro de cada vídeo (imagem JPEG) e dos metadados da história em cenas (identificador, título, número da cena e se é continuação);</li>
         <li>Contadores diários de uso (quantidade de mensagens, imagens e vídeos), para aplicar os limites do serviço;</li>
         <li>Registros técnicos de eventos (por exemplo, falhas de login), sem conteúdo de conversas.</li>
       </ul>
-      <p>Quando você entra com o Google, esses dados ficam vinculados à sua conta. Sem login, ficam vinculados a um cookie aleatório deste navegador. As imagens enviadas para análise são usadas apenas para responder à sua mensagem e são removidas automaticamente após 3 dias (e também quando o servidor é reiniciado). Os vídeos gerados ficam salvos no servidor, vinculados à sua conta ou navegador, até que você os exclua pela interface ou até o servidor ser reiniciado.</p>
+      <p>Quando você entra com o Google, esses dados ficam vinculados à sua conta. Sem login, ficam vinculados a um cookie aleatório deste navegador. As imagens enviadas para análise são usadas apenas para responder à sua mensagem e são removidas automaticamente após 3 dias (e também quando o servidor é reiniciado). Os vídeos gerados e seus últimos quadros ficam salvos no servidor, vinculados à sua conta ou navegador, até que você os exclua pela interface ou até o servidor ser reiniciado.</p>
+      <p>Além disso, a história em vídeo (título, quantidade de cenas, descrição da última cena e o último quadro em tamanho reduzido) fica guardada no <strong>armazenamento local do seu próprio navegador</strong> (<code>localStorage</code>), separada por conta Google ou visitante, para que você possa continuar a história no dia seguinte mesmo se o servidor reiniciar. Esses dados não são enviados ao servidor só por estarem guardados; eles ficam no seu dispositivo e podem ser apagados limpando os dados do navegador.</p>
     </section>
 
     <section class="legal-section">
       <h2>4. Compartilhamento com provedores de IA</h2>
-      <p>Para responder às suas mensagens e gerar imagens e vídeos, o conteúdo necessário (sua mensagem, o histórico recente da conversa, imagens anexadas e a descrição dos vídeos) é enviado aos provedores de inteligência artificial configurados no servidor — incluindo o serviço de vídeo CLōD para os vídeos curtos. As chaves de API desses provedores ficam somente no servidor e nunca são enviadas ao seu navegador. Não vendemos nem alugamos seus dados.</p>
+      <p>Para responder às suas mensagens e gerar imagens e vídeos, o conteúdo necessário (sua mensagem, o histórico recente da conversa, imagens anexadas e a descrição dos vídeos) é enviado aos provedores de inteligência artificial configurados no servidor — incluindo o serviço de vídeo CLōD para os vídeos curtos. Ao continuar uma história, o último quadro da cena anterior e a descrição dela também são enviados ao CLōD para gerar a próxima cena. As chaves de API desses provedores ficam somente no servidor e nunca são enviadas ao seu navegador. Não vendemos nem alugamos seus dados.</p>
     </section>
 
     <section class="legal-section">
@@ -62,12 +63,12 @@
         <li><code>jarvis_session</code> — mantém sua sessão ativa após o login;</li>
         <li><code>jarvis_oauth_state</code> — cookie temporário (10 minutos) que protege o retorno do login com o Google contra falsificação.</li>
       </ul>
-      <p>Não usamos cookies de publicidade, rastreadores ou ferramentas de análise de terceiros.</p>
+      <p>Não usamos cookies de publicidade, rastreadores ou ferramentas de análise de terceiros. Também usamos o <code>localStorage</code> do navegador apenas para guardar preferências da interface e a história em vídeo local (descrita na seção 3), sem rastreamento.</p>
     </section>
 
     <section class="legal-section">
       <h2>6. Retenção e seus direitos</h2>
-      <p>Você pode apagar qualquer conversa, imagem gerada ou vídeo gerado diretamente pelo botão de excluir na interface. Ao sair da conta, o histórico daquela conta não fica visível no navegador. Para solicitar a exclusão da sua conta e dos dados vinculados a ela (incluindo nome, e-mail e identificador Google), abra um pedido em <a href="https://github.com/marulumetemp-lang/jarvis-ai/issues/new/choose" target="_blank" rel="noopener noreferrer">github.com/marulumetemp-lang/jarvis-ai/issues</a>. Atendemos ao pedido em até 30 dias.</p>
+      <p>Você pode apagar qualquer conversa, imagem gerada ou vídeo gerado diretamente pelo botão de excluir na interface. A história em vídeo guardada no navegador pode ser apagada limpando os dados do site no navegador; ao iniciar uma nova história (“Começar do zero”) e concluir a primeira cena, a anterior é substituída. Ao sair da conta, o histórico daquela conta não fica visível no navegador. Para solicitar a exclusão da sua conta e dos dados vinculados a ela (incluindo nome, e-mail e identificador Google), abra um pedido em <a href="https://github.com/marulumetemp-lang/jarvis-ai/issues/new/choose" target="_blank" rel="noopener noreferrer">github.com/marulumetemp-lang/jarvis-ai/issues</a>. Atendemos ao pedido em até 30 dias.</p>
     </section>
 
     <section class="legal-section">

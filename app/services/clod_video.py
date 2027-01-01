@@ -134,15 +134,23 @@ def _auth_headers(settings: Settings, *, idempotency_key: str | None = None) -> 
 
 
 async def submit_video(
-    settings: Settings, *, prompt: str, idempotency_key: str, timeout: float = 45.0
+    settings: Settings, *, prompt: str, idempotency_key: str,
+    image: str | None = None, timeout: float = 45.0,
 ) -> dict[str, Any]:
-    """Cria o trabalho de geração de vídeo e devolve o objeto do trabalho."""
+    """Cria o trabalho de geração de vídeo e devolve o objeto do trabalho.
+
+    ``image`` é opcional (quadro inicial em data URI ou URL) e ativa o modo
+    imagem-para-vídeo do LTX 2.5, usado para continuar a história a partir do
+    último quadro da cena anterior.
+    """
     url = settings.clod_base_url.rstrip("/") + "/videos"
-    payload = {
+    payload: dict[str, Any] = {
         "model": settings.clod_video_model,
         "prompt": prompt,
         "seconds": int(settings.clod_video_seconds),
     }
+    if image:
+        payload["image"] = image
     try:
         async with httpx.AsyncClient(timeout=timeout) as client:
             res = await client.post(

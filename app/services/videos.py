@@ -8,13 +8,22 @@ dia no total, na conta CLōD do servidor) é reservada de forma atômica antes d
 from __future__ import annotations
 
 import asyncio
+import base64
+import binascii
 import math
 import os
+import re
+import subprocess
 import time
 from pathlib import Path
 from typing import Any
 
-from ..config import Settings, utc_day_start
+from ..config import (
+    Settings,
+    VIDEO_STORY_FRAME_MAX_BYTES,
+    VIDEO_STORY_FRAME_MAX_CHARS,
+    utc_day_start,
+)
 from ..db import Database
 from ..security import AppError, InFlightGuard, SlidingWindowLimiter, normalize_text, sanitize_text
 from . import clod_video
@@ -25,6 +34,19 @@ VIDEO_PROVIDER = clod_video.PROVIDER_NAME
 VIDEO_DISPLAY = clod_video.PROVIDER_DISPLAY
 VIDEO_MAX_BYTES = 200 * 1024 * 1024
 INTERRUPTED_MESSAGE = "A geração do vídeo foi interrompida porque o servidor foi reiniciado. Tente novamente."
+STORY_TITLE_MAX = 80
+STORY_FRAME_MAX_BYTES = VIDEO_STORY_FRAME_MAX_BYTES
+STORY_PREVIOUS_SCENE_MAX = 300
+STORY_PROMPT_MAX = 2000
+_STORY_ID_RE = re.compile(r"^[a-f0-9]{16,32}$")
+_DATA_IMAGE_RE = re.compile(r"^data:image/(jpeg|png|webp);base64$")
+_FRAME_ATTEMPTS: tuple[tuple[str | None, str, int], ...] = (
+    # (posição a partir do fim, escala máxima, qualidade JPEG)
+    ("-1.5", "min(1280,iw)", 5),
+    ("-1.5", "min(1280,iw)", 10),
+    ("-1.5", "min(960,iw)", 8),
+    (None, "min(1280,iw)", 10),
+)
 
 
 def sniff_video_mime(data: bytes) -> tuple[str, str] | None:
@@ -55,6 +77,136 @@ def resolve_video_path(settings: Settings, row: dict[str, Any]) -> Path | None:
     return path
 
 
+def frame_path_for(settings: Settings, video_id: str) -> Path:
+    """Caminho de destino do último quadro (JPEG) de um vídeo."""
+    return settings.video_frames_dir / f"{video_id}.jpg"
+
+
+def resolve_frame_path(settings: Settings, video_id: str) -> Path | None:
+    """Caminho do último quadro já salvo de um vídeo (apenas ids válidos)."""
+    if not re.fullmatch(r"[a-f0-9]{32}", str(video_id or "")):
+        return None
+    base = settings.video_frames_dir.resolve()
+    path = (base / f"{video_id}.jpg").resolve()
+    if path.parent != base or not path.is_file():
+        return None
+    return path
+
+
+def _ffmpeg_binary() -> str | None:
+    try:
+        import imageio_ffmpeg
+        return imageio_ffmpeg.get_ffmpeg_exe()
+    except Exception:  # noqa: BLE001 - pacote ausente ou binário indisponível
+        return None
+
+
+def extract_last_frame(source: Path, target: Path, *, timeout: float = 25.0) -> bool:
+    """Extrai o último quadro do MP4 como JPEG para continuar a história na próxima cena.
+
+    Usa o ffmpeg estático de ``imageio-ffmpeg``, com largura máxima de 1280 px e qualidade
+    reduzida se o arquivo passar do limite aceito pelo backend. Qualquer falha retorna
+    ``False`` sem interromper a geração do vídeo (a continuação segue só pelo texto).
+    """
+    exe = _ffmpeg_binary()
+    if not exe or not source.is_file():
+        return False
+    try:
+        target.parent.mkdir(parents=True, exist_ok=True)
+    except OSError:
+        return False
+    tmp = target.with_name(f".{target.name}.tmp.jpg")
+    try:
+        for seek, scale, quality in _FRAME_ATTEMPTS:
+            try:
+                tmp.unlink()
+            except FileNotFoundError:
+                pass
+            except OSError:
+                continue
+            cmd = [exe, "-hide_banner", "-loglevel", "error", "-y"]
+            if seek is not None:
+                cmd += ["-sseof", seek]
+            cmd += [
+                "-i", str(source),
+                "-vf", f"scale='{scale}':-2",
+                "-frames:v", "400", "-update", "1",
+                "-q:v", str(quality), "-f", "image2", "-c:v", "mjpeg",
+                str(tmp),
+            ]
+            try:
+                subprocess.run(
+                    cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                    timeout=timeout, check=False,
+                )
+            except (OSError, subprocess.SubprocessError):
+                continue
+            try:
+                if not (64 <= tmp.stat().st_size <= STORY_FRAME_MAX_BYTES):
+                    continue
+                with tmp.open("rb") as handle:
+                    if handle.read(3) != b"\xff\xd8\xff":
+                        continue
+                os.replace(tmp, target)
+                return True
+            except OSError:
+                continue
+        return False
+    finally:
+        try:
+            tmp.unlink()
+        except OSError:
+            pass
+
+
+def sanitize_start_frame(value: Any) -> str | None:
+    """Valida o quadro inicial (data URI JPEG/PNG/WebP) usado para continuar uma história.
+
+    Qualquer valor inválido é descartado: a continuação continua funcionando pelo texto
+    da cena anterior, sem expor erro técnico nem repassar dados malformados ao CLōD.
+    """
+    if not isinstance(value, str) or not value or len(value) > VIDEO_STORY_FRAME_MAX_CHARS:
+        return None
+    header, sep, raw = value.partition(",")
+    if not sep:
+        return None
+    match = _DATA_IMAGE_RE.fullmatch(header.strip().lower())
+    if not match or not raw:
+        return None
+    try:
+        data = base64.b64decode(raw, validate=True)
+    except (ValueError, binascii.Error):
+        return None
+    if len(data) < 64 or len(data) > STORY_FRAME_MAX_BYTES:
+        return None
+    kind = match.group(1)
+    if kind == "jpeg" and not data.startswith(b"\xff\xd8\xff"):
+        return None
+    if kind == "png" and not data.startswith(b"\x89PNG\r\n\x1a\n"):
+        return None
+    if kind == "webp" and not (data[:4] == b"RIFF" and data[8:12] == b"WEBP"):
+        return None
+    return f"data:image/{kind};base64,{base64.b64encode(data).decode('ascii')}"
+
+
+def build_story_prompt(text: str, *, previous_scene: str | None, has_frame: bool) -> str:
+    """Monta a instrução enviada ao modelo para a próxima cena de uma história."""
+    if has_frame:
+        prefix = (
+            "Continue the same story seamlessly from the provided starting frame, keeping the same "
+            "characters, location and visual style."
+        )
+    else:
+        prefix = (
+            "Continue the same story seamlessly from the previous scene, keeping the same "
+            "characters, location and visual style."
+        )
+    prompt = f"{prefix} What happens next: {text}"
+    if previous_scene:
+        prompt += f" Previous scene: {previous_scene}"
+    return prompt[:STORY_PROMPT_MAX]
+
+
 def video_to_public(row: dict[str, Any]) -> dict[str, Any]:
     status = row.get("status") or "queued"
     out: dict[str, Any] = {
@@ -69,10 +221,15 @@ def video_to_public(row: dict[str, Any]) -> dict[str, Any]:
         "created_at_iso": iso(row.get("created_at")),
         "completed_at_iso": iso(row.get("completed_at")) if row.get("completed_at") else None,
         "latency_ms": row.get("latency_ms"),
+        "story_id": row.get("story_id"),
+        "story_title": row.get("story_title"),
+        "scene_number": row.get("scene_number"),
+        "continued": bool(row.get("continued")),
     }
     if status == "ok":
         out.update({
             "url": f"/api/videos/{row['id']}/file",
+            "frame_url": f"/api/videos/{row['id']}/frame",
             "mime": row.get("mime") or "video/mp4",
             "size_bytes": row.get("size_bytes"),
             "width": row.get("width"),
@@ -153,7 +310,41 @@ class VideoService:
         self.db.fail_unfinished_videos(INTERRUPTED_MESSAGE)
 
     # ------------------------------------------------------------ criação / consulta
-    def create(self, *, prompt: str, client_id: str) -> dict[str, Any]:
+    def _story_context(self, text: str, story: dict[str, Any] | None, client_id: str) -> dict[str, Any] | None:
+        """Normaliza o contexto da história e monta o prompt efetivo enviado ao modelo."""
+        if not story:
+            return None
+        story_id = str(story.get("id") or "").strip().lower()
+        if not _STORY_ID_RE.fullmatch(story_id):
+            raise AppError(422, "invalid_story", "O identificador da história é inválido.")
+        title = " ".join(str(story.get("title") or "").split())[:STORY_TITLE_MAX]
+        if not title:
+            raise AppError(422, "invalid_story", "Informe um título para a história.")
+        raw_number = story.get("scene_number")
+        if raw_number is None:
+            scene_number = self.db.next_scene_number(client_id, story_id)
+        else:
+            try:
+                scene_number = int(raw_number)
+            except (TypeError, ValueError):
+                scene_number = 0
+        if scene_number < 1 or scene_number > 999:
+            raise AppError(422, "invalid_story", "O número da cena da história é inválido.")
+        continuation = scene_number > 1
+        start_frame = sanitize_start_frame(story.get("start_frame")) if continuation else None
+        previous_scene = ""
+        if continuation:
+            previous_scene = " ".join(str(story.get("previous_scene") or "").split())[:STORY_PREVIOUS_SCENE_MAX]
+        effective_prompt = (
+            build_story_prompt(text, previous_scene=previous_scene, has_frame=bool(start_frame))
+            if continuation else text
+        )
+        return {
+            "story_id": story_id, "story_title": title, "scene_number": scene_number,
+            "continued": continuation, "start_frame": start_frame, "effective_prompt": effective_prompt,
+        }
+
+    def create(self, *, prompt: str, client_id: str, story: dict[str, Any] | None = None) -> dict[str, Any]:
         text = normalize_text(prompt)
         if len(text) < 3:
             raise AppError(422, "prompt_too_short", "Descreva o vídeo com pelo menos 3 caracteres.")
@@ -168,6 +359,7 @@ class VideoService:
                 "A geração de vídeos ainda não está configurada neste servidor. "
                 "O proprietário precisa definir CLOD_API_KEY.",
             )
+        story_ctx = self._story_context(text, story, client_id)
         if not self.inflight.try_acquire(client_id, self.settings.max_inflight_per_client):
             raise AppError(
                 429, "too_many_inflight", "Você já tem uma solicitação em andamento. Aguarde a anterior terminar."
@@ -205,8 +397,16 @@ class VideoService:
             row = self.db.add_video(
                 client_id=client_id, prompt=text, provider=VIDEO_PROVIDER,
                 model=self.settings.clod_video_model, seconds=self.settings.clod_video_seconds,
+                story_id=story_ctx["story_id"] if story_ctx else None,
+                story_title=story_ctx["story_title"] if story_ctx else None,
+                scene_number=story_ctx["scene_number"] if story_ctx else None,
+                continued=bool(story_ctx and story_ctx["continued"]),
             )
-            task = asyncio.create_task(self._process(row["id"], text, client_id, reservation_id))
+            effective_prompt = story_ctx["effective_prompt"] if story_ctx else text
+            image = story_ctx["start_frame"] if story_ctx else None
+            task = asyncio.create_task(
+                self._process(row["id"], effective_prompt, client_id, reservation_id, image=image)
+            )
             self._tasks.add(task)
             task.add_done_callback(self._tasks.discard)
             return row
@@ -230,12 +430,14 @@ class VideoService:
         if row.get("status") in ("queued", "processing"):
             raise AppError(409, "video_processing", "Aguarde a geração terminar antes de excluir este vídeo.")
         path = resolve_video_path(self.settings, row)
+        frame_path = resolve_frame_path(self.settings, video_id)
         self.db.delete_video(video_id, client_id)
-        if path is not None:
-            try:
-                path.unlink()
-            except OSError:  # pragma: no cover
-                pass
+        for file_path in (path, frame_path):
+            if file_path is not None:
+                try:
+                    file_path.unlink()
+                except OSError:  # pragma: no cover
+                    pass
 
     # ------------------------------------------------------------ execução em segundo plano
     def _save_file(self, video_id: str, ext: str, data: bytes) -> None:
@@ -269,13 +471,13 @@ class VideoService:
         self._record_error(code, message)
 
     async def _process(self, video_id: str, prompt: str, client_id: str,
-                       reservation_id: int | None) -> None:
+                       reservation_id: int | None, *, image: str | None = None) -> None:
         started = time.perf_counter()
         try:
             self.db.update_video(video_id, status="processing", progress=2)
             try:
                 job = await clod_video.submit_video(
-                    self.settings, prompt=prompt, idempotency_key=video_id
+                    self.settings, prompt=prompt, idempotency_key=video_id, image=image
                 )
                 job_id = str(job.get("id"))
                 self.db.update_video(video_id, job_id=job_id, progress=5)
@@ -294,6 +496,21 @@ class VideoService:
                             )
                         mime, ext = sniffed
                         self._save_file(video_id, ext, data)
+                        # Último quadro para continuar a história na próxima cena (opcional).
+                        try:
+                            frame_ok = await asyncio.to_thread(
+                                extract_last_frame,
+                                self.settings.videos_dir / f"{video_id}{ext}",
+                                frame_path_for(self.settings, video_id),
+                            )
+                        except Exception:  # noqa: BLE001 - o quadro nunca invalida o vídeo
+                            frame_ok = False
+                        if not frame_ok:
+                            self.db.log_event(
+                                provider=VIDEO_PROVIDER, task="video", model=self.settings.clod_video_model,
+                                level="warn", code="story_frame_failed",
+                                message="não foi possível extrair o último quadro do vídeo",
+                            )
                         latency = int((time.perf_counter() - started) * 1000)
                         clip_seconds = _opt_int(job.get("seconds")) or self.settings.clod_video_seconds
                         self.db.update_video(

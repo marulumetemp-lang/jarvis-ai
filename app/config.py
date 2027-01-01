@@ -14,6 +14,12 @@ STATIC_DIR = BASE_DIR / "static"
 # Carrega .env sem sobrescrever variáveis já definidas no ambiente (produção).
 load_dotenv(BASE_DIR / ".env", override=False)
 
+# História em vídeos: o último quadro da cena anterior viaja como data URI no JSON
+# de POST /api/videos. O limite bruto do JPEG e o limite do corpo JSON derivam daqui.
+VIDEO_STORY_FRAME_MAX_BYTES = 380 * 1024
+VIDEO_STORY_FRAME_MAX_CHARS = int(VIDEO_STORY_FRAME_MAX_BYTES * 4 / 3) + 512
+MAX_VIDEO_BODY_BYTES = VIDEO_STORY_FRAME_MAX_CHARS + 64 * 1024
+
 PROVIDER_ORDER_DEFAULT = ("gemini", "openai", "groq", "openrouter", "deepseek", "custom", "pollinations")
 PROVIDER_DISPLAY = {
     "gemini": "Google Gemini",
@@ -205,6 +211,15 @@ class Settings:
         return self.data_dir / "videos"
 
     @property
+    def video_frames_dir(self) -> Path:
+        return self.data_dir / "video_frames"
+
+    @property
+    def max_video_body_bytes(self) -> int:
+        # O JSON de POST /api/videos pode carregar o quadro inicial da história (data URI).
+        return max(self.max_request_body_bytes, MAX_VIDEO_BODY_BYTES)
+
+    @property
     def max_upload_body_bytes(self) -> int:
         # base64 ocupa ~4/3 do tamanho binário; margem para o JSON e nomes de arquivo
         return int(self.max_upload_bytes * 4 / 3) + 64 * 1024
@@ -231,6 +246,7 @@ class Settings:
         self.generated_dir.mkdir(parents=True, exist_ok=True)
         self.uploads_dir.mkdir(parents=True, exist_ok=True)
         self.videos_dir.mkdir(parents=True, exist_ok=True)
+        self.video_frames_dir.mkdir(parents=True, exist_ok=True)
 
     # ---------- construção ----------
     @classmethod

@@ -721,6 +721,67 @@ table { border-collapse: collapse; }
   display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
 }
 
+/* ---------- História em cenas (Vídeos) ---------- */
+.story-box {
+  display: flex; flex-direction: column; gap: 12px; margin-bottom: 18px; padding: 14px;
+  border-radius: 18px; border: 1px solid rgba(255, 42, 31, 0.28);
+  background: linear-gradient(160deg, rgba(225, 6, 0, 0.1), rgba(255, 255, 255, 0.02) 55%), #0b0b0e;
+  animation: fadeUp 0.3s var(--ease) both;
+}
+.story-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.story-eyebrow {
+  font-family: var(--font-mono); font-size: 0.6rem; letter-spacing: 0.14em; text-transform: uppercase; color: #ffb8b3;
+}
+.story-scenes {
+  padding: 2px 8px; border-radius: 999px; border: 1px solid var(--line-2); background: rgba(255, 255, 255, 0.04);
+  font-family: var(--font-mono); font-size: 0.6rem; letter-spacing: 0.04em; color: var(--muted);
+}
+.story-body { display: flex; align-items: center; gap: 12px; }
+.story-thumb {
+  flex: none; width: 104px; aspect-ratio: 16 / 9; border-radius: 12px; overflow: hidden;
+  border: 1px solid var(--line-2); background: #050506;
+}
+.story-thumb img { width: 100%; height: 100%; object-fit: cover; }
+.story-info { min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.story-title { font-family: var(--font-display); font-size: 0.98rem; line-height: 1.25; color: var(--white); overflow-wrap: anywhere; }
+.story-last {
+  font-size: 0.76rem; line-height: 1.5; color: var(--muted);
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+}
+.story-choices { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.story-choice {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 9px 12px;
+  border-radius: 13px; border: 1px solid var(--line-2); background: rgba(255, 255, 255, 0.03);
+  text-align: left; transition: border-color 0.2s, background 0.2s, box-shadow 0.2s;
+}
+.story-choice:hover:not(:disabled) { border-color: rgba(255, 255, 255, 0.3); background: rgba(255, 255, 255, 0.06); }
+.story-choice:disabled { opacity: 0.55; cursor: not-allowed; }
+.story-choice.is-active {
+  border-color: rgba(255, 42, 31, 0.65); background: rgba(225, 6, 0, 0.14);
+  box-shadow: inset 0 0 0 1px rgba(255, 42, 31, 0.25);
+}
+.story-choice-title { font-size: 0.82rem; font-weight: 700; color: #f3f3f5; }
+.story-choice.is-active .story-choice-title { color: #fff; }
+.story-choice-sub { font-family: var(--font-mono); font-size: 0.58rem; letter-spacing: 0.04em; color: var(--muted); }
+.story-choice.is-active .story-choice-sub { color: #ffc9c5; }
+.story-quota {
+  padding: 9px 11px; border-radius: 12px; border: 1px solid rgba(245, 165, 36, 0.35);
+  background: rgba(90, 60, 8, 0.24); color: #ffe0ad; font-size: 0.78rem; line-height: 1.55;
+}
+.story-hint { margin-top: 9px; font-size: 0.77rem; line-height: 1.55; color: var(--muted); }
+.result-story {
+  width: fit-content; margin-bottom: 8px; padding: 3px 10px; border-radius: 999px;
+  border: 1px solid rgba(255, 42, 31, 0.35); background: rgba(225, 6, 0, 0.1);
+  font-family: var(--font-mono); font-size: 0.6rem; letter-spacing: 0.03em; color: #ffc9c5;
+}
+.gallery-caption { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.gallery-caption .gallery-prompt { flex: none; }
+.video-scene-tag {
+  align-self: flex-start; padding: 1px 7px; border-radius: 999px; border: 1px solid rgba(255, 255, 255, 0.25);
+  background: rgba(5, 5, 6, 0.6); font-family: var(--font-mono); font-size: 0.55rem;
+  letter-spacing: 0.05em; text-transform: uppercase; color: #e6e6ea;
+}
+
 /* ============================================================
    SUPORTE
    ============================================================ */

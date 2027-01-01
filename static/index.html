@@ -9,8 +9,8 @@
   <title>JARVIS AI — Criado por Daniel</title>
   <link rel="icon" type="image/svg+xml" href="/static/img/favicon.svg">
   <link rel="stylesheet" href="/static/fonts/fonts.css">
-  <link rel="stylesheet" href="/static/css/style.css?v=20270101-3">
-  <script src="/static/js/app.js?v=20270101-3" defer></script>
+  <link rel="stylesheet" href="/static/css/style.css?v=20270101-4">
+  <script src="/static/js/app.js?v=20270101-4" defer></script>
 </head>
 <body>
 
@@ -319,17 +319,44 @@
           <div class="page-head">
             <span class="eyebrow">Estúdio de vídeo</span>
             <h2>Gere vídeos curtos de <i>5 segundos</i>.</h2>
-            <p>Descreva a cena e o JARVIS cria um clipe de 5 segundos com áudio usando o modelo gratuito LTX 2.5 (CLōD). São até 3 vídeos grátis por dia em todo o servidor, renovados à meia-noite (UTC).</p>
+            <p>Descreva a cena e o JARVIS cria um clipe de 5 segundos com áudio usando o modelo gratuito LTX 2.5 (CLōD). São até 3 vídeos grátis por dia em todo o servidor, renovados à meia-noite (UTC). A história fica salva neste navegador para você continuar no dia seguinte ou começar do zero.</p>
           </div>
 
           <div class="image-layout">
             <form class="panel image-form" id="videoForm" autocomplete="off">
-              <label class="field-label" for="videoPrompt">Descrição do vídeo</label>
+              <div class="story-box" id="videoStoryBox" hidden>
+                <div class="story-head">
+                  <span class="story-eyebrow">História em andamento</span>
+                  <span class="story-scenes" id="videoStoryScenes"></span>
+                </div>
+                <div class="story-body">
+                  <div class="story-thumb" id="videoStoryThumb" hidden>
+                    <img id="videoStoryFrame" alt="Último quadro da cena anterior" loading="lazy">
+                  </div>
+                  <div class="story-info">
+                    <strong class="story-title" id="videoStoryTitle"></strong>
+                    <p class="story-last" id="videoStoryLast"></p>
+                  </div>
+                </div>
+                <div class="story-choices" role="group" aria-label="O que fazer na próxima geração">
+                  <button type="button" class="story-choice" id="videoStoryContinueBtn" aria-pressed="true">
+                    <span class="story-choice-title">Continuar história</span>
+                    <span class="story-choice-sub" id="videoStoryContinueSub">Próxima cena</span>
+                  </button>
+                  <button type="button" class="story-choice" id="videoStoryNewBtn" aria-pressed="false">
+                    <span class="story-choice-title">Começar do zero</span>
+                    <span class="story-choice-sub">Nova história</span>
+                  </button>
+                </div>
+                <p class="story-quota" id="videoStoryQuota" hidden></p>
+              </div>
+              <label class="field-label" for="videoPrompt" id="videoPromptLabel">Descrição do vídeo</label>
               <textarea id="videoPrompt" rows="4" maxlength="1000" placeholder="Ex.: Um barco de papel vermelho flutuando em um lago calmo ao nascer do sol, câmera lenta, cinematográfico"></textarea>
               <div class="field-meta">
                 <span id="videoCharCount">0 / 1000</span>
                 <span id="videoQuotaNote">Verificando cota de vídeos…</span>
               </div>
+              <p class="story-hint" id="videoStoryHint" hidden></p>
               <div class="image-alert" id="videoAlert" role="alert" hidden></div>
               <div class="image-actions">
                 <button type="submit" class="btn btn-primary btn-lg" id="videoGenerateBtn">
@@ -351,6 +378,7 @@
                   <video id="videoPlayer" class="video-player" controls playsinline preload="metadata"></video>
                 </figure>
                 <div class="result-info">
+                  <p class="result-story" id="videoResultStory" hidden></p>
                   <p class="result-prompt" id="videoResultPrompt"></p>
                   <div class="result-meta" id="videoResultMeta"></div>
                   <div class="result-actions">
@@ -370,7 +398,8 @@
               <ul class="info-list">
                 <li><b>01</b><span>A descrição é enviada ao serviço de vídeo CLōD, que gera um clipe de 5 segundos com áudio no modelo gratuito LTX 2.5.</span></li>
                 <li><b>02</b><span>São até 3 vídeos grátis por dia em todo o servidor. A cota é reservada antes do envio e renovada à meia-noite (UTC). Se a geração falhar, a vaga é devolvida.</span></li>
-                <li><b>03</b><span>A geração é assíncrona: você pode acompanhar o andamento nesta tela. O vídeo só aparece depois de ficar pronto e validado, e o arquivo MP4 fica salvo no servidor do JARVIS AI.</span></li>
+                <li><b>03</b><span>Cada vídeo pode ser uma cena da mesma história: ao continuar, o JARVIS envia ao modelo o último quadro e a descrição da cena anterior. A história fica salva neste navegador — assim você pode continuar no dia seguinte ou começar do zero.</span></li>
+                <li><b>04</b><span>A geração é assíncrona: você pode acompanhar o andamento nesta tela. O vídeo só aparece depois de ficar pronto e validado, e o arquivo MP4 fica salvo no servidor do JARVIS AI.</span></li>
               </ul>
               <div class="engine-box" id="videoEngine"></div>
             </aside>

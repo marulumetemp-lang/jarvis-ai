@@ -58,7 +58,12 @@ from .services.google_oauth import (
 )
 from .services.images import handle_image, image_to_public, resolve_image_path
 from .services.uploads import resolve_upload_path, save_upload
-from .services.videos import VideoService, resolve_video_path, video_to_public
+from .services.videos import (
+    VideoService,
+    resolve_frame_path,
+    resolve_video_path,
+    video_to_public,
+)
 
 logger = logging.getLogger("jarvis")
 
@@ -135,10 +140,13 @@ def create_app(settings: Settings | None = None, providers: list | None = None) 
     async def jarvis_middleware(request: Request, call_next):
         path = request.url.path
         if path.startswith("/api/"):
-            # Upload de imagem tem limite próprio (base64); as demais rotas continuam pequenas.
+            # Upload de imagem e vídeos com quadro inicial de história têm limite próprio
+            # (base64); as demais rotas continuam pequenas.
             body_limit = settings.max_request_body_bytes
             if path == "/api/uploads":
                 body_limit = max(body_limit, settings.max_upload_body_bytes)
+            elif path == "/api/videos":
+                body_limit = max(body_limit, settings.max_video_body_bytes)
             content_length = request.headers.get("content-length")
             if content_length:
                 try:
@@ -593,7 +601,8 @@ def create_app(settings: Settings | None = None, providers: list | None = None) 
     # ------------------------------------------------------------------ vídeos
     @app.post("/api/videos", dependencies=[Depends(require_access)])
     async def create_video(body: VideoRequest, request: Request):
-        row = video_service.create(prompt=body.prompt, client_id=request.state.client_id)
+        story = body.story.model_dump() if body.story is not None else None
+        row = video_service.create(prompt=body.prompt, client_id=request.state.client_id, story=story)
         return {"video": video_to_public(row)}
 
     @app.get("/api/videos", dependencies=[Depends(require_access)])
@@ -620,6 +629,23 @@ def create_app(settings: Settings | None = None, providers: list | None = None) 
             headers={
                 "Cache-Control": "private, max-age=3600",
                 "Content-Disposition": f'{disposition}; filename="{path.name}"',
+            },
+        )
+
+    @app.get("/api/videos/{video_id}/frame", dependencies=[Depends(require_access)])
+    async def get_video_frame(video_id: str, request: Request):
+        """Último quadro do vídeo em JPEG, usado pelo navegador para continuar a história."""
+        row = video_service.get(video_id, request.state.client_id)
+        if row.get("status") != "ok":
+            raise AppError(404, "video_not_found", "Vídeo não encontrado.")
+        path = resolve_frame_path(settings, video_id)
+        if path is None:
+            raise AppError(404, "frame_not_found", "Último quadro não disponível para este vídeo.")
+        return FileResponse(
+            path, media_type="image/jpeg",
+            headers={
+                "Cache-Control": "private, max-age=3600",
+                "Content-Disposition": f'inline; filename="{path.name}"',
             },
         )
 

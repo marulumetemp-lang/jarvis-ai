@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from pydantic import BaseModel, Field, field_validator
 
+from .config import VIDEO_STORY_FRAME_MAX_CHARS
 from .security import is_valid_email, normalize_text
 
 
@@ -59,8 +60,35 @@ class ImageRequest(BaseModel):
         return cleaned
 
 
+class VideoStoryRequest(BaseModel):
+    """Contexto de uma história em cenas: a próxima cena continua a anterior."""
+
+    id: str = Field(pattern=r"^[a-f0-9]{16,32}$")
+    title: str = Field(min_length=1, max_length=120)
+    scene_number: int | None = Field(default=None, ge=1, le=999)
+    start_frame: str | None = Field(default=None, max_length=VIDEO_STORY_FRAME_MAX_CHARS)
+    previous_scene: str | None = Field(default=None, max_length=1200)
+
+    @field_validator("title")
+    @classmethod
+    def _clean_title(cls, value: str) -> str:
+        cleaned = " ".join(normalize_text(value).split())
+        if not cleaned:
+            raise ValueError("O título da história não pode ficar vazio.")
+        return cleaned[:80]
+
+    @field_validator("previous_scene")
+    @classmethod
+    def _clean_previous_scene(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        cleaned = normalize_text(value)
+        return cleaned[:600] or None
+
+
 class VideoRequest(BaseModel):
     prompt: str = Field(min_length=1, max_length=4000)
+    story: VideoStoryRequest | None = None
 
     @field_validator("prompt")
     @classmethod

@@ -20,7 +20,7 @@
   <img src="https://img.shields.io/badge/SQLite-local-003B57?style=flat-square&logo=sqlite&logoColor=white" alt="SQLite">
   <img src="https://img.shields.io/badge/Frontend-HTML%20%2B%20CSS%20%2B%20JS-F7DF1E?style=flat-square&logo=javascript&logoColor=black" alt="HTML, CSS e JavaScript puros">
   <img src="https://img.shields.io/badge/Docker-pronto-2496ED?style=flat-square&logo=docker&logoColor=white" alt="Docker">
-  <img src="https://img.shields.io/badge/Testes-94%20passando-0A9EDC?style=flat-square&logo=pytest&logoColor=white" alt="94 testes passando">
+  <img src="https://img.shields.io/badge/Testes-104%20passando-0A9EDC?style=flat-square&logo=pytest&logoColor=white" alt="104 testes passando">
   <img src="https://img.shields.io/badge/C%C3%B3digo%20de%20Conduta-Contributor%20Covenant%202.1-ff2020?style=flat-square" alt="Código de Conduta: Contributor Covenant 2.1">
 </p>
 
@@ -71,7 +71,7 @@ flowchart LR
 
 ## Qualidade e testes
 
-- **94 testes automatizados offline** (2 testes ao vivo opcionais, pulados por padrão) cobrindo acesso por código, login com Google (OAuth 2.0 / PKCE, sessão, logout e erros), cache de estáticos, upload/visão, privacidade, fallback, cotas, limites, imagens, vídeos (CLōD/LTX 2.5, cota diária, validação de MP4, erros), suporte e roteamento.
+- **104 testes automatizados offline** (2 testes ao vivo opcionais, pulados por padrão) cobrindo acesso por código, login com Google (OAuth 2.0 / PKCE, sessão, logout e erros), cache de estáticos, upload/visão, privacidade, fallback, cotas, limites, imagens, vídeos (CLōD/LTX 2.5, cota diária, validação de MP4, erros), histórias em cenas (continuação com o último quadro, escolha continuar/do zero, quadro inicial no payload, extração real do quadro com ffmpeg, migração do banco) e suporte e roteamento.
 - Nenhum teste comum acessa a internet ou gasta cota; os provedores são substituídos por fakes em `tests/conftest.py`.
 - CI no GitHub Actions roda a suíte em Python 3.12 a cada push/PR.
 - Verificação ao vivo no Render: análise real de imagem com `gemini-3.5-flash-lite` (cores e formas corretas), follow-up mantendo a imagem no contexto, isolamento entre navegadores (404 para terceiros) e geração real de imagem via fallback.
@@ -100,7 +100,7 @@ python -m pytest -q
 | Histórico | Conversas salvas por navegador (cookie assinado `jarvis_client`), com abrir, renomear (API) e excluir. |
 | Voz | Ditado por microfone (o texto vai para o campo e você revisa antes de enviar), leitura das respostas em voz alta, escolha de voz, velocidade de 0,6x a 1,6x, parar a qualquer momento e leitura automática opcional. |
 | Imagens | Geração real por provedor de imagem (Gemini/OpenAI-compatível) com fallback automático para o Pollinations gratuito; galeria, visualização, download e exclusão. Sem simulação: se nenhum provedor conseguir gerar, a interface mostra o erro específico. |
-| Vídeos | Geração real de vídeos curtos de **5 segundos com áudio** pelo modelo gratuito **LTX 2.5** do serviço **CLōD**: até **3 vídeos grátis por dia em todo o servidor** (cota controlada no backend e renovada à meia-noite UTC), acompanhamento do andamento na tela, player, galeria, download e exclusão. Se a geração falhar, a vaga do dia é devolvida. |
+| Vídeos | Geração real de vídeos curtos de **5 segundos com áudio** pelo modelo gratuito **LTX 2.5** do serviço **CLōD**: até **3 vídeos grátis por dia em todo o servidor** (cota controlada no backend e renovada à meia-noite UTC), acompanhamento do andamento na tela, player, galeria, download e exclusão. Se a geração falhar, a vaga do dia é devolvida. **História em cenas:** cada vídeo vira uma cena; no dia seguinte (ou quando quiser) o usuário escolhe **Continuar história** — a próxima cena parte do último quadro e da descrição da cena anterior — ou **Começar do zero**. A história fica salva neste navegador. |
 | Resiliência | Se o provedor principal falhar, o JARVIS tenta outro provedor configurado — cada um no máximo uma vez (com no máximo 1 nova tentativa em erro transitório). |
 | Limites | Limites por minuto e por dia (por navegador e globais), limite de concorrência, tamanho de entrada/saída, histórico reduzido e proteção contra abuso. |
 | Uso | Tokens **medidos** informados pelo provedor são somados; respostas sem metadados de uso são sinalizadas e não entram na soma de tokens. |
@@ -146,7 +146,7 @@ jarvis-ai/
 │       ├── chat.py          # Regras do chat, histórico multimodal, cotas, mensagens de erro
 │       ├── images.py        # Geração, validação de bytes, armazenamento e entrega
 │       ├── clod_video.py    # Cliente HTTP do serviço de vídeo CLōD (enviar, acompanhar, baixar)
-│       ├── videos.py        # Vídeos curtos: cota diária atômica, job assíncrono, validação de MP4
+│       ├── videos.py        # Vídeos curtos: cota diária atômica, job assíncrono, MP4 e história em cenas
 │       ├── uploads.py       # Upload de imagens para visão (validação e armazenamento)
 │       └── email_service.py # Envio via SMTP
 ├── static/
@@ -290,7 +290,7 @@ Cada provedor compatível com OpenAI aceita `*_IMAGE_MODEL` próprio (`OPENAI_IM
 | `VIDEO_TIMEOUT_SECONDS` | Tempo máximo de espera pela geração (padrão `300`). |
 | `VIDEO_POLL_INTERVAL_SECONDS` | Intervalo entre consultas ao serviço de vídeo (padrão `4`). |
 
-A API CLōD é assíncrona: o JARVIS envia o trabalho, acompanha em segundo plano e baixa o MP4 autenticado (o link assinado do provedor expira em 24 h) para `data/videos/`, servindo-o pela própria API somente ao dono do vídeo. A chave nunca vai ao frontend nem aos logs.
+A API CLōD é assíncrona: o JARVIS envia o trabalho, acompanha em segundo plano e baixa o MP4 autenticado (o link assinado do provedor expira em 24 h) para `data/videos/`, servindo-o pela própria API somente ao dono do vídeo. A chave nunca vai ao frontend nem aos logs. Para a **história em cenas**, o último quadro de cada vídeo é extraído como JPEG com o ffmpeg estático do pacote `imageio-ffmpeg` (dependência do `requirements.txt`) para `data/video_frames/` e servido em `GET /api/videos/{id}/frame`; ao continuar, o navegador reenvia esse quadro (data URI) em `story.start_frame` e o backend o repassa ao CLōD no campo `image` (image-to-video do LTX 2.5).
 
 ### Limites do aplicativo (contados no servidor)
 
@@ -378,6 +378,7 @@ $env:RUN_LIVE_TESTS = "1"; python -m pytest -q tests/test_live.py
 6. **Imagens:** descreva uma cena e clique em "Gerar imagem". Se o provedor tiver cota, a imagem aparece, fica na galeria e pode ser baixada/excluída. Sem cota, deve aparecer um erro específico de imagem (não uma imagem falsa).
 6.1. **Análise de imagem:** no chat, clique no clipe (ou cole uma imagem com Ctrl+V), escolha um PNG/JPG/WEBP de até 5 MB, escreva "O que aparece nesta imagem?" (ou deixe em branco) e envie. A imagem aparece no balão do usuário e a resposta deve descrever o conteúdo real da imagem; a mensagem seguinte mantém a imagem no contexto.
 6.2. **Vídeos:** abra **Vídeos**, descreva uma cena e clique em "Gerar vídeo (5 s)". O painel mostra o progresso; em cerca de um minuto o vídeo aparece no player e na galeria, com áudio e duração de 5 s, podendo ser assistido, baixado ou excluído. A cota gratuita do dia aparece na lateral e no painel de uso; ao atingir 3 vídeos no dia (ou se `CLOD_API_KEY` não estiver configurada), a interface explica o motivo sem simular resultado.
+6.3. **História em cenas:** depois do primeiro vídeo, a caixa **História em andamento** mostra o título, o número de cenas e o último quadro da história. Escreva o que acontece na próxima cena e clique em **Continuar história (cena N)** — o vídeo seguinte é enviado ao CLōD com o quadro inicial da cena anterior; a galeria e o resultado mostram "Cena N". Ao esgotar os 3 vídeos do dia, a história continua salva neste navegador: recarregue a página ou volte no dia seguinte (após 00:00 UTC) e escolha **Continuar história** ou **Começar do zero** (a nova história só substitui a atual quando o primeiro vídeo dela fica pronto; se a geração falhar, a história atual é mantida). Limpar os dados do navegador apaga a história local.
 7. **Suporte:** abra o FAQ e envie o formulário. Sem SMTP, deve dizer que o ticket foi registrado com protocolo, mas que o envio automático de e-mail não está ativo, e mostrar o link para abrir uma issue no GitHub. Com SMTP configurado, o texto só pode dizer "enviada" após aceite real do servidor.
 8. **Celular:** reduza a janela ou abra no celular; o menu vira gaveta e o layout se adapta sem rolagem horizontal.
 
@@ -432,8 +433,10 @@ A seção **Vídeos** gera clipes reais de **5 segundos com áudio** usando o mo
 - **Cota gratuita:** a conta CLōD oferece **3 vídeos grátis por dia**, renovados à meia-noite UTC. O JARVIS reserva cada vaga de forma atômica no SQLite antes de enviar o trabalho e limita **3 por dia em todo o servidor** (`DAILY_VIDEO_REQUESTS_GLOBAL=3`) e 3 por usuário; pedidos simultâneos não conseguem passar do limite. Se a geração falhar (cota, política de conteúdo, indisponibilidade, timeout), a vaga do dia é devolvida. Os demais modelos de vídeo do CLōD são pagos — não são usados.
 - **Assíncrono:** `POST /api/videos` devolve imediatamente o vídeo com estado `queued` (HTTP 200) e a geração roda em segundo plano no servidor; o frontend consulta `GET /api/videos/{id}` a cada 2,5 s e mostra progresso e tempo decorrido. Se o servidor reiniciar no meio de uma geração, os vídeos presos viram `failed` com aviso claro.
 - **Arquivo e privacidade:** o MP4 é baixado pelo servidor (rota autenticada do CLōD) para `data/videos/` e servido por `GET /api/videos/{id}/file` somente ao mesmo usuário/navegador que o criou (com suporte a `Range`, necessário para o player, e `?download=1` para baixar). Outro usuário recebe 404. O vídeo pode ser excluído pela interface (registro + arquivo).
+- **História em cenas (continuar no dia seguinte):** cada vídeo gerado na seção **Vídeos** é uma cena de uma história (título, número da cena, descrição e último quadro). Ao escolher **Continuar história**, o navegador envia em `story` o `id`, o `title`, o `scene_number` seguinte, a descrição da cena anterior (`previous_scene`) e o último quadro em `start_frame` (data URI JPEG de até 380 KB, validado pelos bytes mágicos e tamanho). O backend monta o prompt de continuação em inglês (instrução de continuidade + o texto do usuário + a cena anterior) e envia o quadro ao CLōD no campo `image`, ativando o image-to-video do LTX 2.5. Se o quadro estiver ausente ou inválido, a continuação funciona só pelo texto. Sem `start_frame`, a cena 1 é enviada como um vídeo comum. Escolher **Começar do zero** cria uma nova história (nova cena 1) que só substitui a anterior quando o vídeo fica pronto; falhas preservam a história atual.
+- **Persistência da história:** título, cenas concluídas, última descrição e último quadro ficam no `localStorage` do próprio navegador (separados por conta Google ou visitante anônimo), não no servidor. Assim a história sobrevive a recargas, ao spin-down/redeploy do Render Free e à troca de dia — mas vale para este navegador/dispositivo: trocar de aparelho ou limpar os dados do navegador perde a história local. O servidor guarda apenas metadados da história junto ao vídeo (`story_id`, `story_title`, `scene_number`, `continued`) enquanto o banco local existir e o JPEG do último quadro em `data/video_frames/` (apagado com o vídeo ou em reinício/deploy).
 - **Erros mapeados:** os códigos do CLōD (`free_requests_exhausted`, `insufficient_quota`, `free_allowance_unavailable`, `human_check_required`, `invalid_api_key`, `model_at_capacity`, `content_policy_violation`, entre outros) viram mensagens claras em português; detalhes técnicos ficam apenas nos eventos internos, com segredos sanitizados. A chave `CLOD_API_KEY` nunca sai do servidor.
-- **Limitações:** no plano gratuito do Render o disco é efêmero, então vídeos e a contagem diária local podem se perder em reinícios/deploys (a conta CLōD continua limitando a 3/dia e sem saldo não há cobrança). A descrição do vídeo é enviada ao CLōD (`api.clod.io`); não envie conteúdo sensível. A geração costuma levar cerca de 1 minuto e pode falhar se o modelo estiver sobrecarregado.
+- **Limitações:** no plano gratuito do Render o disco é efêmero, então vídeos, quadros e a contagem diária local podem se perder em reinícios/deploys (a conta CLōD continua limitando a 3/dia e sem saldo não há cobrança; a história em si continua no navegador, com o último quadro local). A descrição do vídeo e o último quadro da cena anterior são enviados ao CLōD (`api.clod.io`); não envie conteúdo sensível. A geração costuma levar cerca de 1 minuto e pode falhar se o modelo estiver sobrecarregado.
 
 ---
 
@@ -695,11 +698,12 @@ Todas as respostas de erro seguem `{"error": {"code": "...", "message": "...", "
 | `GET /api/images` | Sessão | Galeria do navegador. |
 | `GET /api/images/{id}/file` | Sessão | Entrega o arquivo (`?download=1` força download). |
 | `DELETE /api/images/{id}` | Sessão | Exclui registro e arquivo. |
-| `POST /api/videos` | Sessão | `{"prompt"}` → reserva uma vaga da cota diária e enfileira um vídeo de 5 s (`queued`); devolve `{"video": {...}}`. |
-| `GET /api/videos` | Sessão | Lista os vídeos não falhos do usuário (até 24 recentes). |
-| `GET /api/videos/{id}` | Sessão | Estado do vídeo (`queued`, `processing`, `ok`, `failed`), progresso, metadados e URL do arquivo. |
+| `POST /api/videos` | Sessão | `{"prompt", "story"?}` → reserva uma vaga da cota diária e enfileira um vídeo de 5 s (`queued`); devolve `{"video": {...}}`. `story` é opcional: `{"id", "title", "scene_number"?, "start_frame"?, "previous_scene"?}`; a partir da cena 2 o quadro inicial (data URI JPEG/PNG/WebP até 380 KB) vai ao CLōD como `image` e o prompt ganha a instrução de continuação. Corpo limitado a ~585 KB só nesta rota. |
+| `GET /api/videos` | Sessão | Lista os vídeos não falhos do usuário (até 24 recentes), com `story_id`, `story_title`, `scene_number` e `continued`. |
+| `GET /api/videos/{id}` | Sessão | Estado do vídeo (`queued`, `processing`, `ok`, `failed`), progresso, metadados, URL do arquivo e, quando `ok`, `frame_url` do último quadro. |
 | `GET /api/videos/{id}/file` | Sessão | Entrega o MP4 validado (`?download=1` força download; suporta `Range`). |
-| `DELETE /api/videos/{id}` | Sessão | Exclui registro e arquivo (409 enquanto estiver em geração). |
+| `GET /api/videos/{id}/frame` | Sessão | Entrega o último quadro do vídeo em JPEG (para continuar a história); 404 se o quadro não foi extraído. |
+| `DELETE /api/videos/{id}` | Sessão | Exclui registro, MP4 e último quadro (409 enquanto estiver em geração). |
 | `POST /api/support` | Sessão | `{"subject", "message", "email"?}` → registra ticket e tenta enviar por SMTP. |
 
 A documentação interativa (`/docs`, `/openapi.json`) fica desativada de propósito.
@@ -712,7 +716,8 @@ A documentação interativa (`/docs`, `/openapi.json`) fica desativada de propó
 - **SQLite + limitadores em memória:** feitos para um único processo. Para várias instâncias seria necessário banco externo e limitadores compartilhados.
 - **Dados por conta ou navegador:** com o login Google, o histórico fica vinculado à conta (tabela `users`) e o cookie `jarvis_client` é vinculado ao cliente estável dela; sem login, fica vinculado ao cookie `jarvis_client` anônimo. Limpar cookies ou trocar de navegador/dispositivo sem login equivale a um novo usuário. No plano gratuito do Render, sem disco persistente, contas e histórico podem se perder em reinícios/deploys.
 - **Imagens dependem do provedor:** a chave gratuita do Gemini usada no desenvolvimento não tem cota para modelos de imagem; o app então usa o Pollinations gratuito, com limite de 1 imagem a cada 45 s por rede, até 768x768 e possível marca d'água. Geração sem essas restrições exige habilitar cota no Gemini ou configurar outro provedor de imagem.
-- **Vídeos dependem da cota gratuita do CLōD:** são 3 vídeos de 5 s por dia em todo o servidor (cota da conta CLōD, renovada à meia-noite UTC); ao esgotar, a interface explica e não cobra nada. O modelo gratuito entrega 720p com áudio e leva cerca de 1 minuto por vídeo. Sem `CLOD_API_KEY` a seção fica indisponível. No plano gratuito do Render, vídeos salvos em `data/videos/` e a contagem diária local são perdidos em reinícios/deploys.
+- **Vídeos dependem da cota gratuita do CLōD:** são 3 vídeos de 5 s por dia em todo o servidor (cota da conta CLōD, renovada à meia-noite UTC); ao esgotar, a interface explica e não cobra nada. O modelo gratuito entrega 720p com áudio e leva cerca de 1 minuto por vídeo. Sem `CLOD_API_KEY` a seção fica indisponível. No plano gratuito do Render, vídeos salvos em `data/videos/`, quadros em `data/video_frames/` e a contagem diária local são perdidos em reinícios/deploys.
+- **História em vídeos fica no navegador:** a continuidade (título, cenas concluídas, última descrição e último quadro) é salva no `localStorage` deste navegador, não em um banco durável no servidor — é o que permite continuar no dia seguinte mesmo com o disco efêmero do Render Free. Limpar os dados do navegador, usar outro dispositivo ou outro navegador não mostra a história; a qualidade da continuação visual depende do image-to-video do LTX 2.5 e, se o quadro não puder ser extraído, a cena continua apenas pelo texto.
 - **Voz depende do navegador:** qualidade, vozes e disponibilidade de reconhecimento variam entre Chrome, Edge, Safari e Firefox/dispositivo.
 - **Análise de imagens depende de provedor com visão:** usa o modelo de chat configurado (Gemini ou compatível com visão). A qualidade segue o modelo; no plano gratuito do Gemini, a cota de visão é a mesma do chat. Imagens enviadas ficam no disco efêmero do Render e são apagadas em reinícios/deploys e após 3 dias; o histórico reenvia só as 2 imagens mais recentes.
 - **Sem busca na internet:** o modelo responde apenas com o conhecimento dele e o histórico da conversa.
@@ -728,11 +733,12 @@ A documentação interativa (`/docs`, `/openapi.json`) fica desativada de propó
 - **Real multimodal image understanding:** attach a PNG/JPG/WEBP image (up to 5 MB) via the paperclip or `Ctrl+V`; the image is sent to Gemini (or any vision-capable OpenAI-compatible provider) and the two most recent images stay in the conversation context. Uploads are private to the browser that sent them and expire after 3 days.
 - **Real image generation** through Gemini or OpenAI-compatible image models, with automatic fallback to the free Pollinations endpoint (no simulated results).
 - **Free short videos (5 s with audio):** the Videos studio uses the free LTX 2.5 model on CLōD (`clod/ltx-2p5`) with a server-side atomic daily cap of **3 free videos per day** shared across the whole site (renews at 00:00 UTC), background processing with live progress, HTML5 player, gallery, download and delete. Failed generations return the daily slot; MP4 bytes are validated and stored on the server, served only to their owner.
+- **Video stories across days:** each video is a scene of a story. The next day (after the free quota renews) users can **continue the story** — the next scene is sent to LTX 2.5 as image-to-video using the previous scene's last frame (extracted server-side with ffmpeg via `imageio-ffmpeg`) plus its description — or **start from scratch** (a new story replaces the current one only when its first scene succeeds). Story state and the last frame live in the browser's `localStorage`, so they survive page reloads, Render Free spin-downs and the daily quota reset; failed generations keep the current story intact.
 - **Multi-provider routing** across Google Gemini, OpenAI, Groq, OpenRouter, DeepSeek and custom endpoints, with priority, single retry on transient errors, cooldowns and an explicit quota-exhausted message.
 - **Browser voice** using the Web Speech API for dictation and read-aloud, with no API cost.
 - **Google sign-in (OAuth 2.0 / OpenID Connect):** "Entrar com Google" button, authorization code flow with PKCE and signed state cookie, backend-only token exchange using the basic `openid email profile` scopes, a `users` table for automatic account creation, the app's own signed session cookie and a privacy policy at `/privacidade`. Can be required (`JARVIS_REQUIRE_GOOGLE_LOGIN=true`) or optional alongside open access / access code.
 - **Security and limits:** signed `HttpOnly` cookies, Google sign-in, optional access code or public open access, per-minute and daily limits, concurrency caps, magic-byte upload validation, restrictive CSP and no secrets in the frontend or logs.
-- **Free-tier deployment:** Dockerfile + `render.yaml` blueprint, plus an offline pytest suite with 94 tests and GitHub Actions CI.
+- **Free-tier deployment:** Dockerfile + `render.yaml` blueprint, plus an offline pytest suite with 104 tests and GitHub Actions CI.
 
 **Live demo (free Render tier — may take 30–60 s to wake up):** https://jarvis-ai-q8vm.onrender.com
 
@@ -753,7 +759,7 @@ python run.py
 
 **JARVIS AI — Criado por Daniel.** Interface inspirada no estilo visual do projeto `elite-motors` (preto, vermelho e branco; fontes Syne, Manrope e JetBrains Mono locais).
 
-Dependências principais: FastAPI, Uvicorn, google-genai, openai, httpx, python-dotenv, pytest.
+Dependências principais: FastAPI, Uvicorn, google-genai, openai, httpx, python-dotenv, imageio-ffmpeg (ffmpeg estático para extrair o último quadro das histórias em vídeo), pytest.
 
 ---
 
