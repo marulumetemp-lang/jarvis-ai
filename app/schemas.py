@@ -99,6 +99,16 @@ class VideoRequest(BaseModel):
         return cleaned
 
 
+class ClodKeyRequest(BaseModel):
+    """Chave de API da conta CLōD do próprio usuário, validada ao conectar (não é persistida).
+
+    O formato (16–1024 caracteres ASCII imprimíveis) é conferido no handler para responder
+    ``400 invalid_clod_key``; aqui só evitamos corpos gigantes.
+    """
+
+    api_key: str = Field(max_length=8192)
+
+
 class ConversationPatch(BaseModel):
     title: str = Field(min_length=1, max_length=80)
 

@@ -9,7 +9,7 @@
   <title>Política de privacidade — JARVIS AI</title>
   <link rel="icon" type="image/svg+xml" href="/static/img/favicon.svg">
   <link rel="stylesheet" href="/static/fonts/fonts.css">
-  <link rel="stylesheet" href="/static/css/style.css?v=20270101-4">
+  <link rel="stylesheet" href="/static/css/style.css?v=20270101-5">
 </head>
 <body class="legal-body">
   <main class="legal-page">
@@ -48,11 +48,12 @@
       </ul>
       <p>Quando você entra com o Google, esses dados ficam vinculados à sua conta. Sem login, ficam vinculados a um cookie aleatório deste navegador. As imagens enviadas para análise são usadas apenas para responder à sua mensagem e são removidas automaticamente após 3 dias (e também quando o servidor é reiniciado). Os vídeos gerados e seus últimos quadros ficam salvos no servidor, vinculados à sua conta ou navegador, até que você os exclua pela interface ou até o servidor ser reiniciado.</p>
       <p>Além disso, a história em vídeo (título, quantidade de cenas, descrição da última cena e o último quadro em tamanho reduzido) fica guardada no <strong>armazenamento local do seu próprio navegador</strong> (<code>localStorage</code>), separada por conta Google ou visitante, para que você possa continuar a história no dia seguinte mesmo se o servidor reiniciar. Esses dados não são enviados ao servidor só por estarem guardados; eles ficam no seu dispositivo e podem ser apagados limpando os dados do navegador.</p>
+      <p>Se você optar por conectar sua própria conta CLōD na seção <em>Vídeos</em>, a chave de API que você colar também fica guardada <strong>somente no <code>localStorage</code> deste navegador</strong>, separada por conta Google (ou visitante), e nunca é exibida novamente pela interface. Ela é enviada ao servidor do JARVIS AI apenas em duas situações: para validar a chave no momento de conectar e no cabeçalho das solicitações de geração de vídeo; o servidor a usa somente em memória para falar com o CLōD em seu nome e <strong>não a grava em banco de dados, arquivos ou logs</strong>. Para remover a chave do navegador, clique em “Desconectar” na seção Vídeos ou limpe os dados do site no navegador.</p>
     </section>
 
     <section class="legal-section">
       <h2>4. Compartilhamento com provedores de IA</h2>
-      <p>Para responder às suas mensagens e gerar imagens e vídeos, o conteúdo necessário (sua mensagem, o histórico recente da conversa, imagens anexadas e a descrição dos vídeos) é enviado aos provedores de inteligência artificial configurados no servidor — incluindo o serviço de vídeo CLōD para os vídeos curtos. Ao continuar uma história, o último quadro da cena anterior e a descrição dela também são enviados ao CLōD para gerar a próxima cena. As chaves de API desses provedores ficam somente no servidor e nunca são enviadas ao seu navegador. Não vendemos nem alugamos seus dados.</p>
+      <p>Para responder às suas mensagens e gerar imagens e vídeos, o conteúdo necessário (sua mensagem, o histórico recente da conversa, imagens anexadas e a descrição dos vídeos) é enviado aos provedores de inteligência artificial configurados no servidor — incluindo o serviço de vídeo CLōD para os vídeos curtos. Ao continuar uma história, o último quadro da cena anterior e a descrição dela também são enviados ao CLōD para gerar a próxima cena. As chaves de API desses provedores configuradas pelo proprietário ficam somente no servidor e nunca são enviadas ao seu navegador. A chave opcional da sua própria conta CLōD fica no seu navegador e é enviada ao servidor apenas para validar a conexão e gerar os seus vídeos, sendo usada em memória pelo servidor para chamar o CLōD em seu nome, sem ser gravada. Não vendemos nem alugamos seus dados.</p>
     </section>
 
     <section class="legal-section">
@@ -63,17 +64,17 @@
         <li><code>jarvis_session</code> — mantém sua sessão ativa após o login;</li>
         <li><code>jarvis_oauth_state</code> — cookie temporário (10 minutos) que protege o retorno do login com o Google contra falsificação.</li>
       </ul>
-      <p>Não usamos cookies de publicidade, rastreadores ou ferramentas de análise de terceiros. Também usamos o <code>localStorage</code> do navegador apenas para guardar preferências da interface e a história em vídeo local (descrita na seção 3), sem rastreamento.</p>
+      <p>Não usamos cookies de publicidade, rastreadores ou ferramentas de análise de terceiros. Também usamos o <code>localStorage</code> do navegador apenas para guardar preferências da interface, a história em vídeo local e, se você conectar, a chave de API da sua conta CLōD (descritas na seção 3), sem rastreamento.</p>
     </section>
 
     <section class="legal-section">
       <h2>6. Retenção e seus direitos</h2>
-      <p>Você pode apagar qualquer conversa, imagem gerada ou vídeo gerado diretamente pelo botão de excluir na interface. A história em vídeo guardada no navegador pode ser apagada limpando os dados do site no navegador; ao iniciar uma nova história (“Começar do zero”) e concluir a primeira cena, a anterior é substituída. Ao sair da conta, o histórico daquela conta não fica visível no navegador. Para solicitar a exclusão da sua conta e dos dados vinculados a ela (incluindo nome, e-mail e identificador Google), abra um pedido em <a href="https://github.com/marulumetemp-lang/jarvis-ai/issues/new/choose" target="_blank" rel="noopener noreferrer">github.com/marulumetemp-lang/jarvis-ai/issues</a>. Atendemos ao pedido em até 30 dias.</p>
+      <p>Você pode apagar qualquer conversa, imagem gerada ou vídeo gerado diretamente pelo botão de excluir na interface. A história em vídeo guardada no navegador pode ser apagada limpando os dados do site no navegador; ao iniciar uma nova história (“Começar do zero”) e concluir a primeira cena, a anterior é substituída. A chave da sua conta CLōD salva no navegador é removida ao clicar em “Desconectar” na seção Vídeos ou ao limpar os dados do site no navegador (ao sair da conta Google, ela deixa de ser usada na sessão, mas permanece guardada para a mesma conta no próximo acesso). Ao sair da conta, o histórico daquela conta não fica visível no navegador. Para solicitar a exclusão da sua conta e dos dados vinculados a ela (incluindo nome, e-mail e identificador Google), abra um pedido em <a href="https://github.com/marulumetemp-lang/jarvis-ai/issues/new/choose" target="_blank" rel="noopener noreferrer">github.com/marulumetemp-lang/jarvis-ai/issues</a>. Atendemos ao pedido em até 30 dias.</p>
     </section>
 
     <section class="legal-section">
       <h2>7. Segurança</h2>
-      <p>O acesso ao servidor é feito por HTTPS. As credenciais do aplicativo Google e as chaves dos provedores de IA ficam somente em variáveis de ambiente do servidor e não são incluídas no código público. Ainda assim, nenhum sistema é totalmente imune a falhas: evite compartilhar informações sensíveis nas conversas.</p>
+      <p>O acesso ao servidor é feito por HTTPS. As credenciais do aplicativo Google e as chaves dos provedores de IA ficam somente em variáveis de ambiente do servidor e não são incluídas no código público. A chave opcional da sua conta CLōD fica somente no seu navegador, é usada pelo servidor apenas em memória durante a validação e a geração dos seus vídeos, não é gravada em banco nem em logs e é ocultada em mensagens de erro. Ainda assim, nenhum sistema é totalmente imune a falhas: evite compartilhar informações sensíveis nas conversas e não conecte sua chave CLōD em computadores públicos ou compartilhados.</p>
     </section>
 
     <section class="legal-section">

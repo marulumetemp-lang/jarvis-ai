@@ -2,8 +2,14 @@
 
 O trabalho roda em segundo plano (``asyncio.Task``): o endpoint de criação devolve
 imediatamente o vídeo com estado ``queued`` e o frontend acompanha o andamento por
-``GET /api/videos/{id}`` até ``ok`` ou ``failed``. A cota diária (3 vídeos grátis por
-dia no total, na conta CLōD do servidor) é reservada de forma atômica antes do envio.
+``GET /api/videos/{id}`` até ``ok`` ou ``failed``. Há duas cotas gratuitas de 3
+vídeos/dia, renovadas à meia-noite UTC e reservadas de forma atômica antes do envio:
+
+* chave do servidor (``CLOD_API_KEY``): 3 vídeos/dia compartilhados entre os usuários
+  (por usuário e global), registrados como ``video``;
+* chave do próprio usuário (``api_key`` vinda do cabeçalho ``X-Clod-Key``): 3 vídeos/dia
+  na conta CLōD dele, sem consumir a cota compartilhada do servidor, registrados como
+  ``video_own``. A chave é usada só em memória nesta tarefa; nunca é persistida.
 """
 from __future__ import annotations
 
@@ -262,19 +268,23 @@ class VideoService:
         per_user = self.settings.daily_video_requests_per_user
         global_limit = self.settings.daily_video_requests_global
         user_today = self.db.count_requests(client_id, "video", day_start) if client_id else 0
+        own_today = self.db.count_requests(client_id, "video_own", day_start) if client_id else 0
         global_today = self.db.count_requests_global("video", day_start)
         return {
             "daily_per_user": per_user,
             "daily_global": global_limit,
             "user_today": user_today,
+            "own_today": own_today,
             "global_today": global_today,
             "remaining_user": max(0, per_user - user_today),
+            "own_remaining": max(0, per_user - own_today),
             "remaining_global": max(0, global_limit - global_today),
             "resets_at_utc": iso(day_start + 86400),
         }
 
     def status(self) -> dict[str, Any]:
         configured = self.settings.video_configured
+        own_key_supported = self.settings.video_own_key_supported
         if not configured:
             state = "not_configured"
         elif self._last_error and self._last_error_at > (self._last_success_at or 0.0):
@@ -284,8 +294,9 @@ class VideoService:
         return {
             "configured": configured,
             "ready": configured,
+            "own_key_supported": own_key_supported,
             "state": state,
-            "model": self.settings.clod_video_model if configured else None,
+            "model": self.settings.clod_video_model if own_key_supported else None,
             "seconds": self.settings.clod_video_seconds,
         }
 
@@ -344,7 +355,8 @@ class VideoService:
             "continued": continuation, "start_frame": start_frame, "effective_prompt": effective_prompt,
         }
 
-    def create(self, *, prompt: str, client_id: str, story: dict[str, Any] | None = None) -> dict[str, Any]:
+    def create(self, *, prompt: str, client_id: str, story: dict[str, Any] | None = None,
+               api_key: str | None = None) -> dict[str, Any]:
         text = normalize_text(prompt)
         if len(text) < 3:
             raise AppError(422, "prompt_too_short", "Descreva o vídeo com pelo menos 3 caracteres.")
@@ -353,11 +365,26 @@ class VideoService:
                 422, "prompt_too_long",
                 f"A descrição do vídeo excede o limite de {self.settings.max_video_prompt_chars} caracteres.",
             )
-        if not self.settings.video_configured:
+        own_key = api_key is not None
+        if own_key:
+            normalized_key = clod_video.normalize_api_key(api_key)
+            if normalized_key is None:
+                raise AppError(
+                    400, "invalid_clod_key",
+                    "A chave da conta CLōD enviada é inválida. Copie a chave completa em "
+                    "app.clod.io/user/api-keys e conecte novamente na seção Vídeos.",
+                )
+            api_key = normalized_key
+            if not self.settings.video_own_key_supported:
+                raise AppError(
+                    503, "video_not_configured",
+                    "A geração de vídeos com a sua conta CLōD não está disponível neste servidor agora.",
+                )
+        elif not self.settings.video_configured:
             raise AppError(
                 503, "video_not_configured",
                 "A geração de vídeos ainda não está configurada neste servidor. "
-                "O proprietário precisa definir CLOD_API_KEY.",
+                "O proprietário precisa definir CLOD_API_KEY — ou você pode conectar sua conta CLōD na seção Vídeos.",
             )
         story_ctx = self._story_context(text, story, client_id)
         if not self.inflight.try_acquire(client_id, self.settings.max_inflight_per_client):
@@ -377,10 +404,13 @@ class VideoService:
                     retry_after=retry_after,
                 )
             day_start = utc_day_start()
+            # A chave própria tem a própria cota diária por usuário e não passa pela cota
+            # global do servidor (nem a consome); por isso usa o tipo "video_own".
+            reservation_kind = "video_own" if own_key else "video"
             ok, reason, reservation_id = self.db.reserve_request(
-                client_id, "video", since=day_start,
+                client_id, reservation_kind, since=day_start,
                 per_user_limit=self.settings.daily_video_requests_per_user,
-                global_limit=self.settings.daily_video_requests_global,
+                global_limit=None if own_key else self.settings.daily_video_requests_global,
             )
             if not ok:
                 if reason == "user":
@@ -405,7 +435,8 @@ class VideoService:
             effective_prompt = story_ctx["effective_prompt"] if story_ctx else text
             image = story_ctx["start_frame"] if story_ctx else None
             task = asyncio.create_task(
-                self._process(row["id"], effective_prompt, client_id, reservation_id, image=image)
+                self._process(row["id"], effective_prompt, client_id, reservation_id, image=image,
+                              api_key=api_key)
             )
             self._tasks.add(task)
             task.add_done_callback(self._tasks.discard)
@@ -449,7 +480,7 @@ class VideoService:
 
     def _fail(self, video_id: str, client_id: str, reservation_id: int | None,
               code: str, message: str, *, detail: str | None = None,
-              started: float | None = None) -> None:
+              started: float | None = None, own_key: bool = False) -> None:
         latency = int((time.perf_counter() - started) * 1000) if started is not None else None
         self.db.update_video(
             video_id, status="failed", error_code=code, error_message=message,
@@ -468,16 +499,22 @@ class VideoService:
             client_id=client_id, provider=VIDEO_PROVIDER, model=self.settings.clod_video_model,
             task="video", status="error", error_code=code, latency_ms=latency,
         )
-        self._record_error(code, message)
+        # Falhas com a chave do próprio usuário (chave recusada, cota pessoal esgotada, etc.)
+        # não indicam problema no serviço/chave do servidor: não marcam o serviço como degradado.
+        if not own_key:
+            self._record_error(code, message)
 
     async def _process(self, video_id: str, prompt: str, client_id: str,
-                       reservation_id: int | None, *, image: str | None = None) -> None:
+                       reservation_id: int | None, *, image: str | None = None,
+                       api_key: str | None = None) -> None:
         started = time.perf_counter()
+        own_key = api_key is not None
         try:
             self.db.update_video(video_id, status="processing", progress=2)
             try:
                 job = await clod_video.submit_video(
-                    self.settings, prompt=prompt, idempotency_key=video_id, image=image
+                    self.settings, prompt=prompt, idempotency_key=video_id, image=image,
+                    api_key=api_key,
                 )
                 job_id = str(job.get("id"))
                 self.db.update_video(video_id, job_id=job_id, progress=5)
@@ -486,7 +523,7 @@ class VideoService:
                 while True:
                     status = str(job.get("status") or "").lower()
                     if status == "completed":
-                        data = await clod_video.download_video(self.settings, job_id)
+                        data = await clod_video.download_video(self.settings, job_id, api_key=api_key)
                         sniffed = sniff_video_mime(data)
                         if sniffed is None:
                             raise ClodVideoError(
@@ -531,7 +568,10 @@ class VideoService:
                     if status in ("failed", "cancelled", "canceled", "expired"):
                         err = job.get("error") if isinstance(job.get("error"), dict) else {}
                         detail = sanitize_text(
-                            f"{err.get('code') or status}: {err.get('message') or ''}", 240
+                            clod_video.redact_secret(
+                                f"{err.get('code') or status}: {err.get('message') or ''}", api_key
+                            ),
+                            240,
                         )
                         raise ClodVideoError(
                             "generation_failed",
@@ -549,7 +589,7 @@ class VideoService:
                         )
                     await asyncio.sleep(self.settings.video_poll_interval_seconds)
                     try:
-                        job = await clod_video.fetch_video(self.settings, job_id)
+                        job = await clod_video.fetch_video(self.settings, job_id, api_key=api_key)
                         transient_errors = 0
                     except ClodVideoError as exc:
                         if exc.code in ("unavailable", "rate_limited") and transient_errors < 4:
@@ -563,7 +603,7 @@ class VideoService:
                         raise
             except ClodVideoError as exc:
                 self._fail(video_id, client_id, reservation_id, exc.code, exc.message,
-                           detail=exc.detail, started=started)
+                           detail=exc.detail, started=started, own_key=own_key)
         except asyncio.CancelledError:
             try:
                 self.db.update_video(
@@ -575,10 +615,11 @@ class VideoService:
             finally:
                 raise
         except Exception as exc:  # noqa: BLE001 - falha inesperada vira vídeo com erro claro
-            detail = sanitize_text(f"{type(exc).__name__}: {exc}", 240)
+            detail = sanitize_text(clod_video.redact_secret(f"{type(exc).__name__}: {exc}", api_key), 240)
             self._fail(
                 video_id, client_id, reservation_id, "unexpected",
                 "Erro inesperado ao gerar o vídeo. Tente novamente.", detail=detail, started=started,
+                own_key=own_key,
             )
         finally:
             self.inflight.release(client_id)

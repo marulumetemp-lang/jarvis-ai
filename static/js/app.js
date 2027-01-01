@@ -83,6 +83,11 @@
     videoStoryOwnerKey: '',
     videoStorySaved: 'ok',
     videoSubmission: null,
+    clodKey: '',
+    clodKeyOwnerKey: '',
+    clodOpen: false,
+    clodSaving: false,
+    clodNotice: null,
     view: 'chat',
     typingTimer: null,
     typingSlowTimer: null,
@@ -375,6 +380,8 @@
     stopVideoPolling();
     stopVideoProcessingUI();
     state.generatingVideo = false;
+    // A chave CLōD continua salva no navegador (por conta), mas sai da memória desta sessão.
+    forgetClodConnection();
     showGate({
       message: state.auth.google_login_required
         ? 'Sua sessão expirou. Entre novamente com o Google para continuar.'
@@ -382,7 +389,7 @@
     });
   }
 
-  async function api(path, { method = 'GET', body = null, timeout = 30000, signal = null } = {}) {
+  async function api(path, { method = 'GET', body = null, timeout = 30000, signal = null, headers = null } = {}) {
     const controller = new AbortController();
     const timer = window.setTimeout(() => controller.abort(), timeout);
     let relay = null;
@@ -391,10 +398,13 @@
       else { relay = () => controller.abort(); signal.addEventListener('abort', relay, { once: true }); }
     }
     try {
+      const finalHeaders = {};
+      if (body !== null) finalHeaders['Content-Type'] = 'application/json';
+      if (headers) Object.assign(finalHeaders, headers);
       const res = await fetch(path, {
         method,
         credentials: 'same-origin',
-        headers: body !== null ? { 'Content-Type': 'application/json' } : {},
+        headers: finalHeaders,
         body: body !== null ? JSON.stringify(body) : undefined,
         signal: controller.signal,
       });
@@ -563,6 +573,7 @@
     stopListening(true);
     try {
       await Promise.all([loadModels(), loadStatus(), loadConversations()]);
+      loadClodConnection();
       loadVideoStory();
       await Promise.all([loadImages(), loadVideos(), restoreConversation()]);
       startStatusPolling();
@@ -598,6 +609,8 @@
     state.videoStoryOwnerKey = '';
     state.videoStorySaved = 'ok';
     state.videoSubmission = null;
+    // A chave CLōD sai da memória, mas permanece salva no navegador para a mesma conta.
+    forgetClodConnection();
     clearUpload();
     clearVideoAlert();
     const videoResult = $('#videoResult');
@@ -607,6 +620,7 @@
     renderGallery();
     renderVideoGallery();
     renderVideoStory();
+    renderClodBox();
     newChat(false);
     if (res) state.auth = authFromPayload(res);
     if (state.auth.authenticated) {
@@ -892,14 +906,15 @@
     if (settingsGoogle) settingsGoogle.hidden = !(googleConfigured && !logged);
     const help = $('#accessHelp');
     if (help) {
+      const keysHelp = 'As chaves dos provedores de IA ficam somente no servidor, em variáveis de ambiente (.env), e nunca são enviadas ao navegador. A chave opcional da sua conta CLōD fica salva somente neste navegador (separada por conta Google) e é usada apenas para gerar os seus vídeos.';
       if (logged) {
-        help.textContent = 'Você entrou com sua conta do Google. Suas conversas, imagens e limites ficam vinculados a esta conta no servidor; ao sair, o histórico desta conta não fica visível neste navegador. As chaves de API ficam somente no servidor, em variáveis de ambiente (.env), e nunca são enviadas ao navegador.';
+        help.textContent = 'Você entrou com sua conta do Google. Suas conversas, imagens e limites ficam vinculados a esta conta no servidor; ao sair, o histórico desta conta não fica visível neste navegador. ' + keysHelp;
       } else if (state.auth.google_login_required) {
-        help.textContent = 'É necessário entrar com uma conta do Google para usar o JARVIS AI. As chaves de API ficam somente no servidor, em variáveis de ambiente (.env), e nunca são enviadas ao navegador.';
+        help.textContent = 'É necessário entrar com uma conta do Google para usar o JARVIS AI. ' + keysHelp;
       } else if (state.auth.open_access) {
-        help.textContent = 'Acesso livre: qualquer pessoa pode usar o JARVIS AI sem código de acesso, dentro dos limites diários do servidor. Você pode entrar com o Google para manter sua conta e seu histórico. As chaves de API ficam somente no servidor, em variáveis de ambiente (.env), e nunca são enviadas ao navegador.';
+        help.textContent = 'Acesso livre: qualquer pessoa pode usar o JARVIS AI sem código de acesso, dentro dos limites diários do servidor. Você pode entrar com o Google para manter sua conta e seu histórico. ' + keysHelp;
       } else {
-        help.textContent = 'Acesso protegido por código ou conta do Google. As chaves de API ficam somente no servidor, em variáveis de ambiente (.env), e nunca são enviadas ao navegador.';
+        help.textContent = 'Acesso protegido por código ou conta do Google. ' + keysHelp;
       }
     }
     const logoutBtn = $('#logoutBtn');
@@ -945,6 +960,7 @@
     const gImg = (req.global && req.global.image) || 0;
     const cVid = (req.client && req.client.video) || 0;
     const gVid = (req.global && req.global.video) || 0;
+    const cVidOwn = (req.client && req.client.video_own) || 0;
 
     const chatBlock = make('div', 'usage-block');
     chatBlock.appendChild(make('div', 'eyebrow', 'Mensagens de chat hoje'));
@@ -969,8 +985,12 @@
 
     const vidBlock = make('div', 'usage-block');
     vidBlock.appendChild(make('div', 'eyebrow', 'Vídeos gerados hoje'));
-    addRow(vidBlock, 'Você', formatNumber(cVid) + ' / ' + formatNumber(lim.daily_video_requests_per_user), lim.daily_video_requests_per_user);
+    addRow(vidBlock, 'Você (cota do servidor)', formatNumber(cVid) + ' / ' + formatNumber(lim.daily_video_requests_per_user), lim.daily_video_requests_per_user);
     addRow(vidBlock, 'Servidor (global)', formatNumber(gVid) + ' / ' + formatNumber(lim.daily_video_requests_global), lim.daily_video_requests_global);
+    addRow(vidBlock, 'Você com sua conta CLōD', formatNumber(cVidOwn) + ' / ' + formatNumber(lim.daily_video_requests_per_user), lim.daily_video_requests_per_user);
+    vidBlock.appendChild(make('p', 'help', state.clodKey
+      ? 'Conta CLōD conectada neste navegador: os seus vídeos usam a cota da sua conta CLōD, não a do servidor.'
+      : 'A cota da sua conta CLōD é usada quando você conecta a sua chave na seção Vídeos.'));
     box.appendChild(vidBlock);
 
     const tokenBlock = make('div', 'usage-block');
@@ -2174,6 +2194,11 @@
   // Os mesmos limites do backend (VIDEO_STORY_FRAME_MAX_BYTES/CHARS em app/config.py).
   const VIDEO_FRAME_MAX_BYTES = 380 * 1024;
   const VIDEO_FRAME_MAX_CHARS = Math.floor(VIDEO_FRAME_MAX_BYTES * 4 / 3) + 512;
+  // Conexão opcional da conta CLōD do usuário: a chave fica só no localStorage deste
+  // navegador, escopada pela conta Google (ou "local"), e nunca é exibida de novo.
+  const CLOD_KEY_PREFIX = 'jarvis.clodKey.v1:';
+  const CLOD_KEY_MIN_CHARS = 16;
+  const CLOD_KEY_MAX_CHARS = 1024;
 
   function newVideoStoryId() {
     const bytes = new Uint8Array(16);
@@ -2247,9 +2272,204 @@
     }
   }
 
+  // ------------------------------------------------------------------ conta CLōD do usuário
+  function normalizeClodKey(value) {
+    if (typeof value !== 'string') return null;
+    const key = value.trim();
+    if (key.length < CLOD_KEY_MIN_CHARS || key.length > CLOD_KEY_MAX_CHARS) return null;
+    for (let i = 0; i < key.length; i += 1) {
+      const code = key.charCodeAt(i);
+      if (code < 0x21 || code > 0x7e) return null;
+    }
+    return key;
+  }
+
+  function clodKeyStorageKey() {
+    const account = state.auth && state.auth.account;
+    const email = account && account.email ? String(account.email).trim().toLowerCase() : '';
+    return CLOD_KEY_PREFIX + (email || 'local');
+  }
+
+  function setClodNotice(message, type = 'err') {
+    state.clodNotice = message ? { message, type } : null;
+    renderClodAlert();
+  }
+
+  function renderClodAlert() {
+    const box = $('#clodAlert');
+    if (!box) return;
+    const notice = state.clodNotice;
+    clearNode(box);
+    if (!notice || !notice.message) { box.hidden = true; box.className = 'image-alert'; return; }
+    box.className = 'image-alert' + (notice.type === 'ok' ? ' is-ok' : notice.type === 'warn' ? ' is-warn' : '');
+    box.appendChild(icon(notice.type === 'ok' ? 'check' : 'alert'));
+    box.appendChild(make('span', '', notice.message));
+    box.hidden = false;
+  }
+
+  function renderClodBox() {
+    const box = $('#videoClodBox');
+    if (!box) return;
+    const v = state.status && state.status.video ? state.status.video : null;
+    // Sem base URL/modelo do CLōD no servidor não há como gerar com a chave do usuário.
+    const supported = !v || v.own_key_supported !== false;
+    box.hidden = !supported;
+    if (!supported) { renderClodAlert(); return; }
+    const connected = !!state.clodKey;
+    const stateEl = $('#clodState');
+    if (stateEl) {
+      stateEl.textContent = connected ? 'Conectada' : 'Não conectada';
+      stateEl.classList.toggle('is-on', connected);
+    }
+    const connectedBox = $('#clodConnected');
+    if (connectedBox) connectedBox.hidden = !connected;
+    const savedNote = $('#clodSavedNote');
+    if (savedNote) {
+      savedNote.hidden = !connected;
+      savedNote.textContent = connected
+        ? 'Chave salva somente neste navegador. Para usar em outro dispositivo ou navegador, conecte novamente lá.'
+        : '';
+    }
+    const form = $('#clodForm');
+    if (form) form.hidden = connected && !state.clodOpen;
+    const changeBtn = $('#clodChangeBtn');
+    if (changeBtn) {
+      changeBtn.hidden = !(connected && !state.clodOpen);
+      changeBtn.disabled = !!state.clodSaving;
+    }
+    const disconnectBtn = $('#clodDisconnectBtn');
+    if (disconnectBtn) {
+      disconnectBtn.hidden = !connected;
+      disconnectBtn.disabled = !!state.clodSaving;
+    }
+    const cancelBtn = $('#clodCancelBtn');
+    if (cancelBtn) cancelBtn.hidden = !(connected && state.clodOpen);
+    const input = $('#clodKeyInput');
+    const connectBtn = $('#clodConnectBtn');
+    const connectLabel = $('#clodConnectLabel');
+    if (input) input.disabled = !!state.clodSaving;
+    if (connectBtn) connectBtn.disabled = !!state.clodSaving;
+    if (connectLabel) {
+      connectLabel.textContent = state.clodSaving
+        ? 'Conectando…'
+        : (connected && state.clodOpen ? 'Trocar e conectar' : 'Conectar');
+    }
+    renderClodAlert();
+  }
+
+  function forgetClodConnection() {
+    state.clodKey = '';
+    state.clodKeyOwnerKey = '';
+    state.clodOpen = false;
+    state.clodSaving = false;
+    state.clodNotice = null;
+    const input = $('#clodKeyInput');
+    if (input) input.value = '';
+  }
+
+  function loadClodConnection() {
+    state.clodKeyOwnerKey = clodKeyStorageKey();
+    let key = '';
+    try {
+      const raw = window.localStorage.getItem(state.clodKeyOwnerKey);
+      const normalized = normalizeClodKey(raw);
+      if (normalized) key = normalized;
+    } catch (_) { key = ''; }
+    state.clodKey = key;
+    state.clodOpen = false;
+    state.clodSaving = false;
+    state.clodNotice = null;
+    const input = $('#clodKeyInput');
+    if (input) input.value = '';
+    renderVideoEngine();
+  }
+
+  function persistClodKey(key) {
+    const storageKey = state.clodKeyOwnerKey || clodKeyStorageKey();
+    try { window.localStorage.setItem(storageKey, key); return true; } catch (_) { return false; }
+  }
+
+  function startClodChange() {
+    if (state.clodSaving) return;
+    state.clodOpen = true;
+    state.clodNotice = null;
+    const input = $('#clodKeyInput');
+    if (input) input.value = '';
+    renderClodBox();
+    if (input) { try { input.focus(); } catch (_) { /* ignorar */ } }
+  }
+
+  function cancelClodChange() {
+    if (state.clodSaving) return;
+    state.clodOpen = false;
+    state.clodNotice = null;
+    const input = $('#clodKeyInput');
+    if (input) input.value = '';
+    renderClodBox();
+  }
+
+  function disconnectClod() {
+    if (state.clodSaving) return;
+    const storageKey = state.clodKeyOwnerKey || clodKeyStorageKey();
+    let removed = true;
+    try { window.localStorage.removeItem(storageKey); } catch (_) { removed = false; }
+    state.clodKey = '';
+    state.clodOpen = false;
+    const input = $('#clodKeyInput');
+    if (input) input.value = '';
+    setClodNotice(removed
+      ? 'Conta CLōD desconectada deste navegador. A chave salva aqui foi removida.'
+      : 'Conta CLōD desconectada desta sessão, mas não foi possível apagar a chave do armazenamento deste navegador.', removed ? 'ok' : 'warn');
+    renderVideoEngine();
+    renderVideoGallery();
+    toast('Conta CLōD desconectada.', 'ok');
+    loadStatus().catch(() => {});
+  }
+
+  async function submitClodKey() {
+    if (state.clodSaving) return;
+    const input = $('#clodKeyInput');
+    if (!input) return;
+    const key = normalizeClodKey(input.value);
+    if (!key) {
+      setClodNotice('Cole a chave de API completa do CLōD, sem espaços (gerada em app.clod.io/user/api-keys).', 'err');
+      try { input.focus(); } catch (_) { /* ignorar */ }
+      return;
+    }
+    state.clodSaving = true;
+    state.clodNotice = null;
+    renderClodBox();
+    try {
+      await api('/api/videos/clod/validate', { method: 'POST', body: { api_key: key }, timeout: 25000 });
+      state.clodKey = key;
+      state.clodOpen = false;
+      const saved = persistClodKey(key);
+      input.value = '';
+      state.clodSaving = false;
+      const perDay = Number(state.status && state.status.video && state.status.video.daily_per_user) || 3;
+      setClodNotice(saved
+        ? 'Conta CLōD conectada! Seus vídeos agora usam os ' + formatNumber(perDay) + ' vídeos grátis por dia da sua conta CLōD.'
+        : 'Conta CLōD conectada, mas este navegador não permitiu salvar a chave: ela vale só até você fechar ou recarregar a página.', saved ? 'ok' : 'warn');
+      clearVideoAlert();
+      renderVideoEngine();
+      renderVideoGallery();
+      toast('Conta CLōD conectada.', 'ok');
+      loadStatus().catch(() => {});
+    } catch (err) {
+      state.clodSaving = false;
+      renderClodBox();
+      if (err && err.status === 401) return;
+      let message = friendlyError(err);
+      if (err && err.retryAfter) message += ' Estimativa de liberação: ' + formatDuration(err.retryAfter) + '.';
+      setClodNotice(message, err && err.code === 'rate_limited' ? 'warn' : 'err');
+      try { input.focus(); } catch (_) { /* ignorar */ }
+    }
+  }
+
   function videoQuotaRemaining() {
     const v = state.status && state.status.video ? state.status.video : null;
     if (!v) return null;
+    if (state.clodKey && v.own_key_supported) return Math.max(0, Number(v.own_remaining) || 0);
     if (v.enabled === false) return 0;
     return Math.max(0, Math.min(Number(v.remaining_user) || 0, Number(v.remaining_global) || 0));
   }
@@ -2414,8 +2634,15 @@
     const v = state.status && state.status.video ? state.status.video : null;
     let blocked = false;
     if (v) {
-      if (v.enabled === false) blocked = true;
-      else if ((Number(v.remaining_global) || 0) <= 0 || (Number(v.remaining_user) || 0) <= 0) blocked = true;
+      if (state.clodKey) {
+        // Conectado à conta CLōD: vale a cota própria, independente da cota do servidor.
+        if (v.own_key_supported === false) blocked = true;
+        else if ((Number(v.own_remaining) || 0) <= 0) blocked = true;
+      } else if (v.enabled === false) {
+        blocked = true;
+      } else if ((Number(v.remaining_global) || 0) <= 0 || (Number(v.remaining_user) || 0) <= 0) {
+        blocked = true;
+      }
     }
     const story = state.videoStory;
     if (story && state.videoStoryMode === 'continue' && story.sceneCount >= 999) blocked = true;
@@ -2432,40 +2659,74 @@
   }
 
   function renderVideoEngine() {
+    renderClodBox();
     const box = $('#videoEngine');
     const note = $('#videoQuotaNote');
     if (!state.status) return;
     const v = state.status.video || null;
     const svc = state.status.services && state.status.services.video ? state.status.services.video : null;
-    const enabled = !!(v && v.enabled);
-    const remaining = v ? Math.max(0, Math.min(Number(v.remaining_user) || 0, Number(v.remaining_global) || 0)) : 0;
+    const serverEnabled = !!(v && v.enabled);
+    const ownSupported = !!(v && v.own_key_supported);
+    // Conectado + suportado: vale a cota da conta CLōD do usuário (3/dia, sem cota global).
+    const own = !!state.clodKey && ownSupported;
+    const available = own || serverEnabled;
+    const ownRemaining = v ? Math.max(0, Number(v.own_remaining) || 0) : 0;
+    const serverRemaining = v ? Math.max(0, Math.min(Number(v.remaining_user) || 0, Number(v.remaining_global) || 0)) : 0;
+    const perUser = v ? (Number(v.daily_per_user) || 3) : 3;
     if (note) {
-      if (!enabled) note.textContent = 'Serviço de vídeo não configurado neste servidor.';
-      else if (remaining <= 0) note.textContent = 'Cota grátis de hoje esgotada · renova à meia-noite (UTC).';
-      else note.textContent = 'Grátis hoje: ' + formatNumber(remaining) + ' de ' + formatNumber(v.daily_global) + ' restante(s) no servidor.';
+      if (own) {
+        if (ownRemaining <= 0) note.textContent = 'Sua conta CLōD: os vídeos grátis de hoje já foram usados · renova à meia-noite (UTC).';
+        else note.textContent = 'Sua conta CLōD: ' + formatNumber(ownRemaining) + ' de ' + formatNumber(perUser) + ' vídeo(s) grátis restante(s) hoje.';
+      } else if (state.clodKey && !ownSupported) {
+        note.textContent = 'Conexão de conta CLōD indisponível neste servidor agora.';
+      } else if (!serverEnabled) {
+        note.textContent = ownSupported
+          ? 'Cota do servidor indisponível — conecte sua conta CLōD para gerar vídeos.'
+          : 'Serviço de vídeo não configurado neste servidor.';
+      } else if (serverRemaining <= 0) {
+        note.textContent = 'Cota grátis de hoje esgotada · renova à meia-noite (UTC).';
+      } else {
+        note.textContent = 'Grátis hoje: ' + formatNumber(serverRemaining) + ' de ' + formatNumber(v.daily_global) + ' restante(s) no servidor.';
+      }
     }
     if (box) {
       clearNode(box);
       box.appendChild(make('span', 'eyebrow', 'Serviço de vídeo'));
       const row = make('div', 'engine-row');
-      const label = enabled
-        ? ('CLōD · ' + videoModelLabel(v.model) + ' · ' + formatNumber(v.seconds) + ' s com áudio')
+      const label = available
+        ? ('CLōD · ' + videoModelLabel(v.model || 'LTX 2.5') + ' · ' + formatNumber(v.seconds) + ' s com áudio')
         : 'CLōD';
       row.appendChild(make('span', '', label));
-      const stateKey = svc ? svc.state : 'not_configured';
-      const [text, cls] = stateLabel(stateKey);
-      row.appendChild(make('span', 'tag ' + cls, enabled ? text : 'Não configurado'));
-      box.appendChild(row);
-      if (!enabled) {
-        box.appendChild(make('p', 'help', 'A geração de vídeos não está disponível neste servidor. O proprietário precisa configurar a chave do serviço de vídeo no servidor (variável CLOD_API_KEY).'));
+      if (available) {
+        // Com a chave própria validada, o estado do serviço é o da conexão do usuário
+        // (o estado "not_configured"/"degraded" do servidor não se aplica).
+        const stateKey = own ? 'ok' : (svc ? svc.state : 'ok');
+        const [text, cls] = stateLabel(stateKey);
+        row.appendChild(make('span', 'tag ' + cls, text));
       } else {
-        addQuotaRow(box, 'Seus vídeos hoje', v.user_today, v.daily_per_user);
-        addQuotaRow(box, 'Cota grátis do servidor hoje', v.global_today, v.daily_global);
+        row.appendChild(make('span', 'tag', 'Não configurado'));
+      }
+      box.appendChild(row);
+      if (!available) {
+        box.appendChild(make('p', 'help', ownSupported
+          ? 'O servidor está sem cota compartilhada de vídeos agora. Conecte sua conta CLōD gratuita acima para usar os seus 3 vídeos grátis por dia.'
+          : 'A geração de vídeos não está disponível neste servidor. O proprietário precisa configurar a chave do serviço de vídeo no servidor (variável CLOD_API_KEY).'));
+      } else {
+        if (own) {
+          addQuotaRow(box, 'Seus vídeos hoje (conta CLōD)', v.own_today, v.daily_per_user);
+          box.appendChild(make('p', 'help', 'Você está usando a cota gratuita da sua conta CLōD (conectada neste navegador); a cota compartilhada do servidor não é consumida.'));
+        } else {
+          addQuotaRow(box, 'Seus vídeos hoje', v.user_today, v.daily_per_user);
+          addQuotaRow(box, 'Cota grátis do servidor hoje', v.global_today, v.daily_global);
+        }
         if (v.resets_at_utc) {
           box.appendChild(make('p', 'help', 'Renova em ' + formatDateTime(v.resets_at_utc) + ' (meia-noite UTC).'));
         }
-        if (svc && svc.state === 'degraded') {
+        if (!own && svc && svc.state === 'degraded') {
           box.appendChild(make('p', 'provider-note', 'A última geração falhou. Ao gerar novamente, uma nova tentativa é feita no serviço.'));
+        }
+        if (ownSupported && !state.clodKey) {
+          box.appendChild(make('p', 'help', 'Quer 3 vídeos grátis por dia só para você? Conecte sua conta CLōD no formulário.'));
         }
       }
     }
@@ -2594,7 +2855,9 @@
     clearNode(box);
     if (hint) hint.textContent = state.videos.length ? ('Mostrando ' + state.videos.length + ' de até 24 vídeos recentes') : '';
     if (!state.videos.length) {
-      box.appendChild(make('div', 'gallery-empty', 'Nenhum vídeo gerado ainda neste servidor. Descreva uma cena acima e clique no botão para gerar — são até 3 vídeos grátis por dia no servidor.'));
+      box.appendChild(make('div', 'gallery-empty', state.clodKey
+        ? 'Nenhum vídeo gerado ainda neste servidor. Descreva uma cena acima e clique no botão para gerar — são até 3 vídeos grátis por dia na sua conta CLōD.'
+        : 'Nenhum vídeo gerado ainda neste servidor. Descreva uma cena acima e clique no botão para gerar — são até 3 vídeos grátis por dia no servidor.'));
       return;
     }
     for (const video of state.videos) {
@@ -2790,6 +3053,16 @@
     state.videoSubmission = null;
     const err = (video && video.error) || {};
     videoAlert(err.message || 'Não foi possível gerar o vídeo. Tente novamente.', 'err');
+    if (err.code === 'auth' && state.clodKey) {
+      // A chave da conta CLōD foi recusada: abre o formulário para conectar outra,
+      // sem apagar a chave atual (o usuário decide quando desconectar ou trocar).
+      state.clodOpen = true;
+      setClodNotice(
+        err.message || 'A chave da sua conta CLōD foi recusada. Copie outra chave em app.clod.io/user/api-keys e conecte novamente.',
+        'err'
+      );
+      renderClodBox();
+    }
     renderVideoGallery();
     renderVideoStory();
     loadStatus().catch(() => {});
@@ -2887,17 +3160,31 @@
       return;
     }
     const v = state.status && state.status.video ? state.status.video : null;
-    if (v && v.enabled === false) {
-      videoAlert('A geração de vídeos não está disponível neste servidor agora.', 'warn');
-      return;
-    }
-    if (v && (Number(v.remaining_global) || 0) <= 0) {
-      videoAlert('A cota gratuita de vídeos de hoje do servidor já foi usada. O limite é renovado à meia-noite (UTC).', 'warn');
-      return;
-    }
-    if (v && (Number(v.remaining_user) || 0) <= 0) {
-      videoAlert('Você atingiu o limite diário de ' + formatNumber(v.daily_per_user) + ' vídeos grátis. O limite é renovado à meia-noite (UTC).', 'warn');
-      return;
+    const ownMode = !!state.clodKey;
+    if (ownMode) {
+      // Com a conta CLōD conectada, a cota válida é a da conta do usuário (3/dia),
+      // independente da cota compartilhada do servidor.
+      if (v && v.own_key_supported === false) {
+        videoAlert('A geração de vídeos com a sua conta CLōD não está disponível neste servidor agora.', 'warn');
+        return;
+      }
+      if (v && (Number(v.own_remaining) || 0) <= 0) {
+        videoAlert('Você já usou os ' + formatNumber(v.daily_per_user || 3) + ' vídeos grátis de hoje da sua conta CLōD. O limite é renovado à meia-noite (UTC).', 'warn');
+        return;
+      }
+    } else {
+      if (v && v.enabled === false) {
+        videoAlert('A geração de vídeos não está disponível neste servidor agora.', 'warn');
+        return;
+      }
+      if (v && (Number(v.remaining_global) || 0) <= 0) {
+        videoAlert('A cota gratuita de vídeos de hoje do servidor já foi usada. O limite é renovado à meia-noite (UTC).', 'warn');
+        return;
+      }
+      if (v && (Number(v.remaining_user) || 0) <= 0) {
+        videoAlert('Você atingiu o limite diário de ' + formatNumber(v.daily_per_user) + ' vídeos grátis. O limite é renovado à meia-noite (UTC).', 'warn');
+        return;
+      }
     }
     const story = state.videoStory;
     const continueStory = !!(story && state.videoStoryMode === 'continue');
@@ -2924,7 +3211,12 @@
     renderVideoStory();
     showVideoProcessing({ status: 'queued', progress: 0 });
     try {
-      const data = await api('/api/videos', { method: 'POST', body: { prompt, story: storyPayload }, timeout: 30000 });
+      // A chave da conta CLōD (quando conectada) vai só neste cabeçalho, apenas nesta
+      // requisição; o servidor não a grava em banco nem em logs.
+      const requestHeaders = ownMode ? { 'X-Clod-Key': state.clodKey } : null;
+      const data = await api('/api/videos', {
+        method: 'POST', body: { prompt, story: storyPayload }, timeout: 30000, headers: requestHeaders,
+      });
       const video = data && data.video;
       if (!video) throw new Error('O servidor não retornou o vídeo criado.');
       submission.videoId = video.id;
@@ -2946,6 +3238,11 @@
       let message = friendlyError(err);
       if (err && err.retryAfter) message += ' Estimativa de liberação: ' + formatDuration(err.retryAfter) + '.';
       videoAlert(message, 'err');
+      if (err && err.code === 'invalid_clod_key') {
+        state.clodOpen = true;
+        setClodNotice('A chave da sua conta CLōD enviada é inválida. Copie a chave completa em app.clod.io/user/api-keys e conecte novamente.', 'err');
+        renderClodBox();
+      }
       renderVideoStory();
       loadStatus().catch(() => {});
     }
@@ -3346,6 +3643,24 @@
     if (videoStoryContinueBtn) videoStoryContinueBtn.addEventListener('click', () => setVideoStoryMode('continue'));
     const videoStoryNewBtn = $('#videoStoryNewBtn');
     if (videoStoryNewBtn) videoStoryNewBtn.addEventListener('click', () => setVideoStoryMode('new'));
+    const clodConnectBtn = $('#clodConnectBtn');
+    if (clodConnectBtn) clodConnectBtn.addEventListener('click', submitClodKey);
+    const clodKeyInput = $('#clodKeyInput');
+    if (clodKeyInput) {
+      // Enter no campo da chave conecta a conta (não envia o formulário de vídeo).
+      clodKeyInput.addEventListener('keydown', (evt) => {
+        if (evt.key === 'Enter' && !evt.isComposing) {
+          evt.preventDefault();
+          submitClodKey();
+        }
+      });
+    }
+    const clodChangeBtn = $('#clodChangeBtn');
+    if (clodChangeBtn) clodChangeBtn.addEventListener('click', startClodChange);
+    const clodDisconnectBtn = $('#clodDisconnectBtn');
+    if (clodDisconnectBtn) clodDisconnectBtn.addEventListener('click', disconnectClod);
+    const clodCancelBtn = $('#clodCancelBtn');
+    if (clodCancelBtn) clodCancelBtn.addEventListener('click', cancelClodChange);
 
     const supportForm = $('#supportForm');
     if (supportForm) supportForm.addEventListener('submit', submitSupport);

@@ -19,7 +19,16 @@ from .config import STATIC_DIR, Settings, utc_day_start
 from .db import Database
 from .providers import build_providers
 from .providers.router import ModelRouter
-from .schemas import ChatRequest, ConversationPatch, ImageRequest, LoginRequest, SupportRequest, UploadRequest, VideoRequest
+from .schemas import (
+    ChatRequest,
+    ClodKeyRequest,
+    ConversationPatch,
+    ImageRequest,
+    LoginRequest,
+    SupportRequest,
+    UploadRequest,
+    VideoRequest,
+)
 from .security import (
     CLIENT_COOKIE,
     SESSION_COOKIE,
@@ -56,6 +65,8 @@ from .services.google_oauth import (
     make_pkce_pair,
     read_oauth_state,
 )
+from .services import clod_video
+from .services.clod_video import ClodVideoError
 from .services.images import handle_image, image_to_public, resolve_image_path
 from .services.uploads import resolve_upload_path, save_upload
 from .services.videos import (
@@ -406,15 +417,18 @@ def create_app(settings: Settings | None = None, providers: list | None = None) 
             },
             "video": {
                 "enabled": settings.video_configured,
+                "own_key_supported": bool(settings.video_own_key_supported),
                 "provider": "clod",
                 "provider_name": "CLōD",
-                "model": settings.clod_video_model if settings.video_configured else None,
+                "model": settings.clod_video_model if settings.video_own_key_supported else None,
                 "seconds": settings.clod_video_seconds,
                 "daily_per_user": video_usage["daily_per_user"],
                 "daily_global": video_usage["daily_global"],
                 "user_today": video_usage["user_today"],
+                "own_today": video_usage["own_today"],
                 "global_today": video_usage["global_today"],
                 "remaining_user": video_usage["remaining_user"],
+                "own_remaining": video_usage["own_remaining"],
                 "remaining_global": video_usage["remaining_global"],
                 "resets_at_utc": video_usage["resets_at_utc"],
             },
@@ -451,11 +465,13 @@ def create_app(settings: Settings | None = None, providers: list | None = None) 
                         "chat": db.count_requests(client_id, "chat", day_start),
                         "image": db.count_requests(client_id, "image", day_start),
                         "video": db.count_requests(client_id, "video", day_start),
+                        "video_own": db.count_requests(client_id, "video_own", day_start),
                     },
                     "global": {
                         "chat": db.count_requests_global("chat", day_start),
                         "image": db.count_requests_global("image", day_start),
                         "video": db.count_requests_global("video", day_start),
+                        "video_own": db.count_requests_global("video_own", day_start),
                     },
                 },
             },
@@ -602,8 +618,62 @@ def create_app(settings: Settings | None = None, providers: list | None = None) 
     @app.post("/api/videos", dependencies=[Depends(require_access)])
     async def create_video(body: VideoRequest, request: Request):
         story = body.story.model_dump() if body.story is not None else None
-        row = video_service.create(prompt=body.prompt, client_id=request.state.client_id, story=story)
+        # Chave opcional da conta CLōD do próprio usuário (salva no navegador dele).
+        # Fica somente em memória nesta requisição/tarefa; nunca é persistida nem logada.
+        raw_key = request.headers.get("x-clod-key")
+        api_key = None
+        if raw_key is not None:
+            api_key = clod_video.normalize_api_key(raw_key)
+            if api_key is None:
+                raise AppError(
+                    400, "invalid_clod_key",
+                    "A chave da conta CLōD enviada é inválida. Copie a chave completa em "
+                    "app.clod.io/user/api-keys e conecte novamente na seção Vídeos.",
+                )
+        row = video_service.create(
+            prompt=body.prompt, client_id=request.state.client_id, story=story, api_key=api_key
+        )
         return {"video": video_to_public(row)}
+
+    @app.post("/api/videos/clod/validate", dependencies=[Depends(require_access)])
+    async def validate_clod_key(body: ClodKeyRequest, request: Request):
+        """Valida a chave da conta CLōD do usuário sem gerar vídeo nem consumir cota."""
+        if not settings.video_own_key_supported:
+            raise AppError(
+                503, "video_not_configured",
+                "A conexão de conta CLōD não está disponível neste servidor agora.",
+            )
+        key = clod_video.normalize_api_key(body.api_key)
+        if key is None:
+            raise AppError(400, "invalid_clod_key", "Informe uma chave de API válida do CLōD.")
+        allowed, retry_after = limiter.allow(f"clod_validate:{request.state.client_id}", 6, 60.0)
+        if not allowed:
+            secs = max(1, math.ceil(retry_after))
+            raise AppError(
+                429, "rate_limited",
+                f"Muitas tentativas de conectar a conta CLōD. Aguarde {secs} segundo(s) e tente novamente.",
+                retry_after=retry_after,
+            )
+        try:
+            valid = await clod_video.validate_api_key(settings, key)
+        except ClodVideoError as exc:
+            if exc.code == "rate_limited":
+                raise AppError(
+                    429, "rate_limited",
+                    "O CLōD limitou as tentativas agora. Aguarde alguns instantes e tente novamente.",
+                    retry_after=exc.retry_after,
+                ) from exc
+            raise AppError(
+                503, "clod_validation_unavailable",
+                "Não foi possível validar a chave no CLōD agora. Tente novamente em instantes.",
+            ) from exc
+        if not valid:
+            raise AppError(
+                400, "clod_key_rejected",
+                "O CLōD recusou esta chave de API. Confira se você copiou a chave completa em "
+                "app.clod.io/user/api-keys e tente novamente.",
+            )
+        return {"valid": True, "message": "Conta CLōD conectada."}
 
     @app.get("/api/videos", dependencies=[Depends(require_access)])
     async def list_videos(request: Request):

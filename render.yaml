@@ -63,7 +63,8 @@ services:
       - key: POLLINATIONS_IMAGE_MODEL
         value: flux
       # Vídeos curtos (CLōD · LTX 2.5): 3 vídeos grátis de 5 s com áudio por dia na conta CLōD.
-      # Preencha CLOD_API_KEY no painel do Render (sync: false nunca vai para o Git).
+      # CLOD_API_KEY é a cota compartilhada do servidor (opcional: cada usuário também pode
+      # conectar a própria conta CLōD). Preencha no painel do Render (sync: false nunca vai para o Git).
       - key: CLOD_API_KEY
         sync: false
       - key: CLOD_VIDEO_MODEL

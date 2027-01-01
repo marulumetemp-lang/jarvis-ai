@@ -69,13 +69,14 @@ def clod_stub(monkeypatch):
         "submitted": [], "downloads": 0, "submit_error": None, "download_bytes": FAKE_MP4,
         "poll_sequence": ["in_progress", "completed"], "poll_errors": [], "fetch_calls": 0,
         "last_job_id": None, "frame_calls": 0, "frame_ok": True,
+        "fetched_keys": [], "downloaded_keys": [],
     }
 
-    async def fake_submit(settings, *, prompt, idempotency_key, image=None, timeout=45.0):
+    async def fake_submit(settings, *, prompt, idempotency_key, image=None, api_key=None, timeout=45.0):
         state["submitted"].append({
             "prompt": prompt, "idempotency_key": idempotency_key,
             "model": settings.clod_video_model, "seconds": settings.clod_video_seconds,
-            "image": image,
+            "image": image, "api_key": api_key,
         })
         if state["submit_error"]:
             raise state["submit_error"]
@@ -89,9 +90,10 @@ def clod_stub(monkeypatch):
         target.write_bytes(FAKE_JPEG)
         return True
 
-    async def fake_fetch(settings, job_id, timeout=30.0):
+    async def fake_fetch(settings, job_id, *, api_key=None, timeout=30.0):
         state["fetch_calls"] += 1
         state["last_job_id"] = job_id
+        state["fetched_keys"].append(api_key)
         if state["poll_errors"]:
             raise state["poll_errors"].pop(0)
         seq = state["poll_sequence"]
@@ -105,9 +107,10 @@ def clod_stub(monkeypatch):
             }
         return {"id": job_id, "status": "in_progress", "progress": 50}
 
-    async def fake_download(settings, job_id, timeout=180.0):
+    async def fake_download(settings, job_id, *, api_key=None, timeout=180.0):
         state["downloads"] += 1
         state["last_job_id"] = job_id
+        state["downloaded_keys"].append(api_key)
         return state["download_bytes"]
 
     monkeypatch.setattr("app.services.clod_video.submit_video", fake_submit)
@@ -156,8 +159,10 @@ def test_video_generation_flow_file_list_and_status(tmp_path, clod_stub):
         submitted = clod_stub["submitted"][0]
         assert submitted == {
             "prompt": prompt, "idempotency_key": video["id"],
-            "model": "clod/ltx-2p5", "seconds": 5, "image": None,
+            "model": "clod/ltx-2p5", "seconds": 5, "image": None, "api_key": None,
         }
+        assert clod_stub["fetched_keys"] and set(clod_stub["fetched_keys"]) == {None}
+        assert clod_stub["downloaded_keys"] == [None]
         assert clod_stub["fetch_calls"] >= 2
         assert clod_stub["downloads"] == 1
         assert clod_stub["frame_calls"] == 1
@@ -284,9 +289,11 @@ def test_video_not_configured(tmp_path):
         assert client.get("/api/videos").json()["videos"] == []
         status = client.get("/api/status").json()
         assert status["services"]["video"]["configured"] is False
+        assert status["services"]["video"]["own_key_supported"] is True
         assert status["services"]["video"]["state"] == "not_configured"
         assert status["video"]["enabled"] is False
-        assert status["video"]["model"] is None
+        assert status["video"]["own_key_supported"] is True
+        assert status["video"]["model"] == "clod/ltx-2p5"
         assert status["limits"]["daily_video_requests_global"] == 3
 
 
@@ -409,12 +416,15 @@ def test_video_requires_access_when_google_login_required(tmp_path, clod_stub):
         google_client_id="cid-teste.apps.googleusercontent.com", google_client_secret="segredo-teste",
     )
     with TestClient(create_app(settings, fake_providers()), client=("203.0.113.81", 5000)) as client:
-        for method, path in (
-            ("post", "/api/videos"), ("get", "/api/videos"), ("get", "/api/videos/abc"),
-            ("get", "/api/videos/abc/file"), ("get", "/api/videos/abc/frame"),
-            ("delete", "/api/videos/abc"),
-        ):
-            kwargs = {"json": {"prompt": "teste de acesso"}} if method == "post" else {}
+        cases = (
+            ("post", "/api/videos", {"prompt": "teste de acesso"}),
+            ("post", "/api/videos/clod/validate", {"api_key": "x" * 32}),
+            ("get", "/api/videos", None), ("get", "/api/videos/abc", None),
+            ("get", "/api/videos/abc/file", None), ("get", "/api/videos/abc/frame", None),
+            ("delete", "/api/videos/abc", None),
+        )
+        for method, path, payload in cases:
+            kwargs = {"json": payload} if payload is not None else {}
             res = getattr(client, method)(path, **kwargs)
             assert res.status_code == 401, (method, path, res.text)
         assert clod_stub["submitted"] == []
@@ -786,6 +796,15 @@ def test_clod_submit_video_sends_image_when_present(monkeypatch, tmp_path):
     assert sent["headers"]["Idempotency-Key"] == "chave-1"
     asyncio.run(clod_video.submit_video(settings, prompt="Sem quadro", idempotency_key="chave-2"))
     assert "image" not in calls[1]["json"]
+    assert calls[1]["headers"]["Authorization"] == "Bearer clod-chave-de-teste"
+
+    user_key = "clod-chave-do-usuario-1234567890-abcdef"
+    asyncio.run(clod_video.submit_video(
+        settings, prompt="Com a chave do usuário", idempotency_key="chave-3", api_key=user_key,
+    ))
+    assert calls[2]["headers"]["Authorization"] == f"Bearer {user_key}"
+    assert calls[2]["headers"]["Idempotency-Key"] == "chave-3"
+    assert user_key not in str(calls[2]["json"])
 
 
 def test_extract_last_frame_real_ffmpeg(tmp_path):
@@ -846,3 +865,321 @@ def test_database_migrates_story_columns(tmp_path):
     stored = db.get_video(row["id"])
     assert stored["story_id"] == STORY_ID and stored["story_title"] == "Minha história"
     assert stored["scene_number"] == 1 and stored["continued"] == 0
+
+
+# ------------------------------------------------------------------ conta CLōD do próprio usuário
+
+USER_KEY = "clod-chave-do-usuario-1234567890-abcdefghijklmnopqrstuvwxyz"
+
+
+def test_normalize_api_key():
+    assert clod_video.normalize_api_key("  " + USER_KEY + "\n") == USER_KEY
+    assert clod_video.normalize_api_key("curta") is None
+    assert clod_video.normalize_api_key("x" * 1025) is None
+    assert clod_video.normalize_api_key("chave com espaco interno 1234567890") is None
+    assert clod_video.normalize_api_key("chave\ncom\nquebra-1234567890") is None
+    assert clod_video.normalize_api_key(None) is None
+    assert clod_video.normalize_api_key(123) is None
+
+
+def test_video_with_user_key_uses_own_key_and_separate_quota(tmp_path, clod_stub):
+    settings = make_settings(tmp_path, daily_video_requests_per_user=1, daily_video_requests_global=1)
+    headers = {"X-Clod-Key": USER_KEY}
+    with TestClient(create_app(settings, fake_providers()), client=("203.0.113.100", 5000)) as client:
+        first = client.post("/api/videos", json={"prompt": "Primeiro vídeo com a cota do servidor"})
+        assert first.status_code == 200, first.text
+        assert wait_video(client, first.json()["video"]["id"])["status"] == "ok"
+        assert clod_stub["submitted"][-1]["api_key"] is None
+        assert clod_stub["downloaded_keys"] == [None]
+
+        # A cota do servidor esgotou, mas a chave própria tem a própria cota diária.
+        own = client.post(
+            "/api/videos", json={"prompt": "Vídeo com a minha conta CLōD"}, headers=headers
+        )
+        assert own.status_code == 200, own.text
+        video = own.json()["video"]
+        assert wait_video(client, video["id"])["status"] == "ok"
+        assert clod_stub["submitted"][-1]["api_key"] == USER_KEY
+        assert clod_stub["fetched_keys"][0] is None
+        assert clod_stub["fetched_keys"][-1] == USER_KEY
+        assert clod_stub["downloaded_keys"] == [None, USER_KEY]
+
+        status = client.get("/api/status").json()
+        v = status["video"]
+        assert v["user_today"] == 1 and v["remaining_user"] == 0
+        assert v["global_today"] == 1 and v["remaining_global"] == 0
+        assert v["own_today"] == 1 and v["own_remaining"] == 0
+        usage = status["usage"]["requests"]
+        assert usage["client"]["video"] == 1 and usage["client"]["video_own"] == 1
+        assert usage["global"]["video"] == 1 and usage["global"]["video_own"] == 1
+
+        # A cota própria também respeita o limite diário por usuário.
+        again = client.post(
+            "/api/videos", json={"prompt": "Outro vídeo com a mesma chave hoje"}, headers=headers
+        )
+        assert again.status_code == 429
+        assert again.json()["error"]["code"] == "daily_video_limit_user"
+        assert len(clod_stub["submitted"]) == 2
+
+        # Outro visitante sem chave própria continua bloqueado pela cota global do servidor.
+        client.cookies.clear()
+        blocked = client.post("/api/videos", json={"prompt": "Outro visitante sem chave própria"})
+        assert blocked.status_code == 429
+        assert blocked.json()["error"]["code"] == "daily_video_limit_global"
+        assert len(clod_stub["submitted"]) == 2
+
+
+def test_video_with_user_key_never_persists_or_logs_key(tmp_path, clod_stub):
+    settings = make_settings(tmp_path)
+    headers = {"X-Clod-Key": USER_KEY}
+    with TestClient(create_app(settings, fake_providers()), client=("203.0.113.101", 5000)) as client:
+        created = client.post(
+            "/api/videos", json={"prompt": "Cena com chave só em memória"}, headers=headers
+        )
+        assert created.status_code == 200, created.text
+        video_id = created.json()["video"]["id"]
+        done = wait_video(client, video_id)
+        assert done["status"] == "ok"
+        assert clod_stub["submitted"][-1]["api_key"] == USER_KEY
+
+        # Nenhuma resposta HTTP da API devolve a chave.
+        for res in (
+            created, client.get(f"/api/videos/{video_id}"), client.get("/api/videos"),
+            client.get("/api/status"),
+        ):
+            assert USER_KEY not in res.text
+
+        # Nenhuma tabela do SQLite (vídeos, eventos, pedidos, uso) guardou a chave.
+        with sqlite3.connect(settings.db_path) as conn:
+            tables = [row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")]
+            for table in tables:
+                for row in conn.execute(f'SELECT * FROM "{table}"'):
+                    joined = " ".join(str(col) for col in row if col is not None)
+                    assert USER_KEY not in joined, table
+        db = client.app.state.db
+        assert db.count_requests_global("video_own", 0) == 1
+        assert db.count_requests_global("video", 0) == 0
+
+
+def test_video_with_user_key_invalid_format_rejected(tmp_path, clod_stub):
+    settings = make_settings(tmp_path)
+    with TestClient(create_app(settings, fake_providers()), client=("203.0.113.102", 5000)) as client:
+        for bad in ("curta", "x" * 1025, "chave com espacos internos 1234567890"):
+            res = client.post(
+                "/api/videos", json={"prompt": "Cena válida para testar chave"},
+                headers={"X-Clod-Key": bad},
+            )
+            assert res.status_code == 400, (bad, res.text)
+            assert res.json()["error"]["code"] == "invalid_clod_key"
+            assert bad not in res.text
+        assert clod_stub["submitted"] == []
+        status = client.get("/api/status").json()
+        assert status["video"]["user_today"] == 0 and status["video"]["own_today"] == 0
+        assert status["video"]["global_today"] == 0
+
+
+def test_video_with_user_key_auth_failure_keeps_server_status_ok(tmp_path, clod_stub):
+    settings = make_settings(tmp_path)
+    clod_stub["submit_error"] = ClodVideoError(
+        "auth", clod_video.USER_KEY_AUTH_MESSAGE, http_status=401, detail="401 invalid_api_key",
+    )
+    with TestClient(create_app(settings, fake_providers()), client=("203.0.113.103", 5000)) as client:
+        created = client.post(
+            "/api/videos", json={"prompt": "Cena com chave recusada"}, headers={"X-Clod-Key": USER_KEY}
+        )
+        assert created.status_code == 200, created.text
+        failed = wait_video(client, created.json()["video"]["id"])
+        assert failed["status"] == "failed"
+        assert failed["error"]["code"] == "auth"
+        assert "sua conta CLōD" in failed["error"]["message"]
+        assert "app.clod.io/user/api-keys" in failed["error"]["message"]
+        assert clod_stub["submitted"][-1]["api_key"] == USER_KEY
+        assert USER_KEY not in str(failed)
+
+        status = client.get("/api/status").json()
+        assert status["video"]["own_today"] == 0 and status["video"]["own_remaining"] == 3
+        assert status["video"]["global_today"] == 0 and status["video"]["remaining_global"] == 3
+        # Falha da chave do próprio usuário não marca o serviço do servidor como degradado.
+        assert status["services"]["video"]["state"] == "ok"
+
+
+def test_video_own_key_works_without_server_key(tmp_path, clod_stub):
+    settings = make_settings(tmp_path, clod_api_key="")
+    with TestClient(create_app(settings, fake_providers()), client=("203.0.113.104", 5000)) as client:
+        status = client.get("/api/status").json()
+        assert status["video"]["enabled"] is False
+        assert status["video"]["own_key_supported"] is True
+        assert status["video"]["model"] == "clod/ltx-2p5"
+        assert status["services"]["video"]["configured"] is False
+        assert status["services"]["video"]["own_key_supported"] is True
+
+        blocked = client.post("/api/videos", json={"prompt": "Sem chave do servidor e sem a minha"})
+        assert blocked.status_code == 503
+        assert blocked.json()["error"]["code"] == "video_not_configured"
+        assert "CLOD_API_KEY" in blocked.json()["error"]["message"]
+
+        own = client.post(
+            "/api/videos", json={"prompt": "Vídeo usando só a minha conta CLōD"},
+            headers={"X-Clod-Key": USER_KEY},
+        )
+        assert own.status_code == 200, own.text
+        assert wait_video(client, own.json()["video"]["id"])["status"] == "ok"
+        assert clod_stub["submitted"][-1]["api_key"] == USER_KEY
+
+
+def test_validate_clod_key_endpoint_and_errors(monkeypatch, tmp_path):
+    settings = make_settings(tmp_path)
+    calls = []
+
+    async def fake_validate(settings_arg, key, *, timeout=15.0):
+        calls.append({"base_url": settings_arg.clod_base_url, "key": key})
+        if key == "clod-chave-rejeitada-1234567890":
+            return False
+        if key == "clod-chave-instavel-1234567890":
+            raise ClodVideoError("unavailable", "fora do ar")
+        if key == "clod-chave-limitada-1234567890":
+            raise ClodVideoError("rate_limited", "calma", retry_after=12.0)
+        return True
+
+    monkeypatch.setattr("app.services.clod_video.validate_api_key", fake_validate)
+    with TestClient(create_app(settings, fake_providers()), client=("203.0.113.105", 5000)) as client:
+        ok = client.post("/api/videos/clod/validate", json={"api_key": USER_KEY})
+        assert ok.status_code == 200 and ok.json()["valid"] is True
+        assert calls[0]["key"] == USER_KEY
+        assert calls[0]["base_url"] == settings.clod_base_url
+
+        bad = client.post("/api/videos/clod/validate", json={"api_key": "clod-chave-rejeitada-1234567890"})
+        assert bad.status_code == 400
+        assert bad.json()["error"]["code"] == "clod_key_rejected"
+        assert "app.clod.io/user/api-keys" in bad.json()["error"]["message"]
+
+        unstable = client.post("/api/videos/clod/validate", json={"api_key": "clod-chave-instavel-1234567890"})
+        assert unstable.status_code == 503
+        assert unstable.json()["error"]["code"] == "clod_validation_unavailable"
+
+        limited = client.post("/api/videos/clod/validate", json={"api_key": "clod-chave-limitada-1234567890"})
+        assert limited.status_code == 429
+        assert limited.json()["error"]["code"] == "rate_limited"
+        assert limited.json()["error"]["retry_after"] == 12.0
+
+        short = client.post("/api/videos/clod/validate", json={"api_key": "curta"})
+        assert short.status_code == 400 and short.json()["error"]["code"] == "invalid_clod_key"
+        spaced = client.post("/api/videos/clod/validate", json={"api_key": "chave com espaco interno 1234567890"})
+        assert spaced.status_code == 400 and spaced.json()["error"]["code"] == "invalid_clod_key"
+        assert len(calls) == 4  # formato inválido nem chega ao CLōD
+
+        for res in (ok, bad, unstable, limited, short, spaced):
+            assert USER_KEY not in res.text
+        status = client.get("/api/status").json()
+        assert status["video"]["user_today"] == 0 and status["video"]["own_today"] == 0
+        assert status["video"]["global_today"] == 0
+
+
+def test_validate_clod_key_rate_limited(monkeypatch, tmp_path):
+    settings = make_settings(tmp_path)
+
+    async def fake_validate(settings_arg, key, *, timeout=15.0):
+        return True
+
+    monkeypatch.setattr("app.services.clod_video.validate_api_key", fake_validate)
+    with TestClient(create_app(settings, fake_providers()), client=("203.0.113.106", 5000)) as client:
+        for _ in range(6):
+            res = client.post("/api/videos/clod/validate", json={"api_key": USER_KEY})
+            assert res.status_code == 200
+        blocked = client.post("/api/videos/clod/validate", json={"api_key": USER_KEY})
+        assert blocked.status_code == 429
+        assert blocked.json()["error"]["code"] == "rate_limited"
+
+
+def test_clod_validate_api_key_real_client(monkeypatch, tmp_path):
+    settings = make_settings(tmp_path)
+    url = settings.clod_base_url + "/videos?limit=1"
+    calls = []
+    queue = [
+        httpx.Response(200, json={"object": "list", "data": []}, request=httpx.Request("GET", url)),
+        httpx.Response(401, json={"error": {"code": "invalid_api_key", "message": "invalid"}},
+                       request=httpx.Request("GET", url)),
+        httpx.Response(429, json={"error": {"code": "rate_limit_exceeded", "message": "slow down"}},
+                       headers={"retry-after": "9"}, request=httpx.Request("GET", url)),
+        httpx.Response(500, json={"error": {"code": "internal_error", "message": "oops"}},
+                       request=httpx.Request("GET", url)),
+        httpx.Response(200, json={"unexpected": True}, request=httpx.Request("GET", url)),
+    ]
+
+    class FakeAsyncClient:
+        def __init__(self, timeout=None):
+            self.timeout = timeout
+            self.response = queue.pop(0)
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *exc):
+            return False
+
+        async def get(self, request_url, headers=None):
+            calls.append({"url": request_url, "headers": headers})
+            return self.response
+
+    monkeypatch.setattr(clod_video.httpx, "AsyncClient", FakeAsyncClient)
+    # Formato inválido é recusado localmente, sem chamar o CLōD.
+    assert asyncio.run(clod_video.validate_api_key(settings, "curta")) is False
+    assert calls == []
+
+    assert asyncio.run(clod_video.validate_api_key(settings, USER_KEY)) is True
+    assert calls[0] == {"url": url, "headers": {"Authorization": f"Bearer {USER_KEY}"}}
+    assert calls[0]["url"] == "https://api.clod.example/v1/videos?limit=1"
+
+    assert asyncio.run(clod_video.validate_api_key(settings, USER_KEY)) is False
+
+    with pytest.raises(ClodVideoError) as limited:
+        asyncio.run(clod_video.validate_api_key(settings, USER_KEY))
+    assert limited.value.code == "rate_limited" and limited.value.retry_after == 9.0
+    assert USER_KEY not in (limited.value.detail or "")
+
+    with pytest.raises(ClodVideoError) as down:
+        asyncio.run(clod_video.validate_api_key(settings, USER_KEY))
+    assert down.value.code == "unavailable"
+    assert USER_KEY not in (down.value.detail or "")
+
+    with pytest.raises(ClodVideoError) as weird:
+        asyncio.run(clod_video.validate_api_key(settings, USER_KEY))
+    assert weird.value.code == "unavailable"
+    assert USER_KEY not in str(weird.value)
+
+
+def test_clod_error_with_user_key_has_specific_message_and_redacts_key():
+    secret = USER_KEY
+    res = _response(401, {"error": {"code": "invalid_api_key", "message": f"bad key {secret}"}})
+    err = clod_video._error_from_response(res, own_key=True, secret=secret)
+    assert err.code == "auth"
+    assert "sua conta CLōD" in err.message
+    assert secret not in (err.detail or "")
+
+    fallback = _response(403, {"error": {"message": f"denied {secret}"}})
+    err2 = clod_video._error_from_response(fallback, own_key=True, secret=secret)
+    assert err2.code == "auth" and "sua conta CLōD" in err2.message
+    assert secret not in (err2.detail or "")
+
+    server = _response(401, {"error": {"code": "invalid_api_key", "message": "bad"}})
+    err3 = clod_video._error_from_response(server)
+    assert "credencial" in err3.message
+
+
+def test_reserve_request_without_global_limit_is_separate(tmp_path):
+    from app.db import Database
+
+    db = Database(tmp_path / "data" / "jarvis.db")
+    db.init()
+    since = time.time() - 10
+    ok, _, _ = db.reserve_request("cli-a", "video", since=since, per_user_limit=1, global_limit=1)
+    assert ok
+    blocked, reason, _ = db.reserve_request("cli-b", "video", since=since, per_user_limit=3, global_limit=1)
+    assert not blocked and reason == "global"
+    own_ok, _, _ = db.reserve_request("cli-b", "video_own", since=since, per_user_limit=1, global_limit=None)
+    assert own_ok
+    own_blocked, reason2, _ = db.reserve_request("cli-b", "video_own", since=since, per_user_limit=1, global_limit=None)
+    assert not own_blocked and reason2 == "user"
+    assert db.count_requests("cli-b", "video_own", since) == 1
+    assert db.count_requests_global("video", since) == 1
+    assert db.count_requests_global("video_own", since) == 1

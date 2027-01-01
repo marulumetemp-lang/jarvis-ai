@@ -20,6 +20,12 @@ VIDEO_STORY_FRAME_MAX_BYTES = 380 * 1024
 VIDEO_STORY_FRAME_MAX_CHARS = int(VIDEO_STORY_FRAME_MAX_BYTES * 4 / 3) + 512
 MAX_VIDEO_BODY_BYTES = VIDEO_STORY_FRAME_MAX_CHARS + 64 * 1024
 
+# Chave da conta CLōD do próprio usuário (opcional): fica no localStorage do navegador,
+# chega ao backend pelo cabeçalho X-Clod-Key somente nas rotas de vídeo e nunca é
+# gravada em banco, log ou resposta.
+CLOD_KEY_MIN_CHARS = 16
+CLOD_KEY_MAX_CHARS = 1024
+
 PROVIDER_ORDER_DEFAULT = ("gemini", "openai", "groq", "openrouter", "deepseek", "custom", "pollinations")
 PROVIDER_DISPLAY = {
     "gemini": "Google Gemini",
@@ -129,7 +135,8 @@ class Settings:
     pollinations_base_url: str = "https://image.pollinations.ai"
     provider_order: tuple[str, ...] = PROVIDER_ORDER_DEFAULT
 
-    # Vídeos (CLōD · LTX 2.5): até 3 vídeos grátis de 5 s por dia na conta CLōD
+    # Vídeos (CLōD · LTX 2.5): a chave do servidor dá até 3 vídeos grátis de 5 s por dia
+    # compartilhados; cada usuário também pode conectar a própria conta CLōD (3/dia por pessoa).
     clod_api_key: str = ""
     clod_base_url: str = "https://api.clod.io/v1"
     clod_video_model: str = "clod/ltx-2p5"
@@ -235,6 +242,11 @@ class Settings:
     @property
     def video_configured(self) -> bool:
         return bool(self.clod_api_key and self.clod_base_url and self.clod_video_model)
+
+    @property
+    def video_own_key_supported(self) -> bool:
+        """True quando o servidor consegue gerar vídeos com a chave CLōD do próprio usuário."""
+        return bool(self.clod_base_url and self.clod_video_model)
 
     def effective_system_prompt(self) -> str:
         if self.system_prompt:

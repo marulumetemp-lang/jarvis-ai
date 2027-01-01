@@ -721,6 +721,42 @@ table { border-collapse: collapse; }
   display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
 }
 
+/* ---------- Conta CLōD do usuário (Vídeos) ---------- */
+.clod-box {
+  display: flex; flex-direction: column; gap: 10px; margin-bottom: 18px; padding: 14px;
+  border-radius: 18px; border: 1px solid var(--line-2);
+  background: linear-gradient(160deg, rgba(25, 195, 125, 0.06), rgba(255, 255, 255, 0.015) 55%), #0b0b0e;
+  animation: fadeUp 0.3s var(--ease) both;
+}
+.clod-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.clod-state {
+  padding: 2px 8px; border-radius: 999px; border: 1px solid var(--line-2); background: rgba(255, 255, 255, 0.04);
+  font-family: var(--font-mono); font-size: 0.58rem; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted);
+}
+.clod-state.is-on { color: #9de6c6; border-color: rgba(25, 195, 125, 0.32); background: rgba(25, 195, 125, 0.07); }
+.clod-lead { font-size: 0.8rem; line-height: 1.55; color: #b3b3bd; }
+.clod-lead strong { color: #f1f1f4; }
+.clod-connected { display: flex; flex-direction: column; gap: 8px; }
+.clod-status { display: flex; gap: 8px; align-items: flex-start; font-size: 0.8rem; line-height: 1.5; color: #c8f3de; }
+.clod-status .icon { flex: none; width: 16px; height: 16px; margin-top: 2px; color: #39d391; }
+.clod-note {
+  padding: 8px 10px; border-radius: 11px; border: 1px solid rgba(245, 165, 36, 0.35);
+  background: rgba(90, 60, 8, 0.24); color: #ffe0ad; font-size: 0.76rem; line-height: 1.5;
+}
+.clod-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.clod-form { display: flex; flex-direction: column; gap: 8px; }
+.clod-steps {
+  margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px;
+  font-size: 0.76rem; line-height: 1.55; color: var(--muted);
+}
+.clod-steps a { color: #9de6c6; text-decoration: underline; text-underline-offset: 2px; overflow-wrap: anywhere; }
+.clod-steps strong { color: #e3e3e9; }
+.clod-key-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.clod-key-row .input { flex: 1 1 220px; width: auto; min-width: 0; }
+.clod-key-row .btn { flex: none; white-space: nowrap; }
+.clod-box .field-label { margin-top: 2px; }
+.clod-box .image-alert { margin-top: 0; }
+
 /* ---------- História em cenas (Vídeos) ---------- */
 .story-box {
   display: flex; flex-direction: column; gap: 12px; margin-bottom: 18px; padding: 14px;
@@ -1051,6 +1087,8 @@ table { border-collapse: collapse; }
   .send-btn { width: 40px; padding: 0; }
   .send-btn.is-loading span { display: none; }
   .gallery { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .clod-key-row .input { flex-basis: 100%; }
+  .clod-key-row .btn { flex: 1 1 auto; }
   .toasts { bottom: 14px; }
 }
 @media (hover: none) {

@@ -328,12 +328,15 @@ class Database:
         return int(row["n"])
 
     def reserve_request(
-        self, client_id: str, kind: str, *, since: float, per_user_limit: int, global_limit: int
+        self, client_id: str, kind: str, *, since: float, per_user_limit: int,
+        global_limit: int | None,
     ) -> tuple[bool, str, int | None]:
         """Reserva uma vaga da cota diária de forma atômica (evita corrida entre pedidos simultâneos).
 
         Retorna ``(ok, motivo, id_da_reserva)``; o id permite desfazer exatamente esta reserva
         se a geração falhar, mesmo com outros pedidos do mesmo cliente em andamento.
+        ``global_limit=None`` pula a cota global (usado pelos vídeos com a chave CLōD do
+        próprio usuário, que não consomem a cota compartilhada do servidor).
         """
         with closing(self._connect()) as conn:
             conn.execute("BEGIN IMMEDIATE")
@@ -345,12 +348,13 @@ class Database:
                 if int(user_count) >= per_user_limit:
                     conn.rollback()
                     return False, "user", None
-                global_count = conn.execute(
-                    "SELECT COUNT(*) AS n FROM api_requests WHERE kind = ? AND created_at >= ?", (kind, since)
-                ).fetchone()["n"]
-                if int(global_count) >= global_limit:
-                    conn.rollback()
-                    return False, "global", None
+                if global_limit is not None:
+                    global_count = conn.execute(
+                        "SELECT COUNT(*) AS n FROM api_requests WHERE kind = ? AND created_at >= ?", (kind, since)
+                    ).fetchone()["n"]
+                    if int(global_count) >= global_limit:
+                        conn.rollback()
+                        return False, "global", None
                 cur = conn.execute(
                     "INSERT INTO api_requests (client_id, kind, created_at) VALUES (?, ?, ?)",
                     (client_id, kind, time.time()),

@@ -1,8 +1,11 @@
 """Cliente HTTP do serviço de vídeo CLōD (API compatível com OpenAI, modelo gratuito LTX 2.5).
 
-A chave de API fica somente no servidor (variável de ambiente CLOD_API_KEY) e nunca é
-registrada em logs nem devolvida ao navegador. A API é assíncrona: o envio cria um
-trabalho, o acompanhamento consulta o estado e o arquivo MP4 é baixado ao final.
+A chave do servidor (variável de ambiente ``CLOD_API_KEY``) nunca é registrada em logs
+nem devolvida ao navegador. Opcionalmente, cada usuário pode conectar a própria conta
+CLōD: a chave dele chega pelo cabeçalho ``X-Clod-Key``, é usada apenas nas chamadas
+deste vídeo, em memória, e também nunca é persistida nem registrada em logs. A API é
+assíncrona: o envio cria um trabalho, o acompanhamento consulta o estado e o arquivo
+MP4 é baixado ao final.
 """
 from __future__ import annotations
 
@@ -13,11 +16,16 @@ from urllib.parse import quote
 
 import httpx
 
-from ..config import Settings
+from ..config import CLOD_KEY_MAX_CHARS, CLOD_KEY_MIN_CHARS, Settings
 from ..security import sanitize_text
 
 PROVIDER_NAME = "clod"
 PROVIDER_DISPLAY = "CLōD"
+
+USER_KEY_AUTH_MESSAGE = (
+    "A chave da sua conta CLōD foi recusada. Copie outra chave em app.clod.io/user/api-keys "
+    "e conecte novamente na seção Vídeos."
+)
 
 # Mensagens seguras para o usuário final, por código de erro devolvido pela API.
 _ERROR_MAP: dict[str, tuple[str, str]] = {
@@ -68,6 +76,25 @@ class ClodVideoError(Exception):
         self.detail = detail
 
 
+def normalize_api_key(value: Any) -> str | None:
+    """Valida o formato da chave de API do CLōD (texto visível, sem espaços internos)."""
+    if not isinstance(value, str):
+        return None
+    key = value.strip()
+    if not (CLOD_KEY_MIN_CHARS <= len(key) <= CLOD_KEY_MAX_CHARS):
+        return None
+    if not all(0x21 <= ord(ch) <= 0x7E for ch in key):
+        return None
+    return key
+
+
+def redact_secret(text: str, secret: str | None) -> str:
+    """Remove qualquer ocorrência da chave de API de um texto antes de logar/exibir."""
+    if secret and text and secret in text:
+        return text.replace(secret, "[chave oculta]")
+    return text
+
+
 def _parse_json(res: httpx.Response) -> Any:
     try:
         return res.json()
@@ -85,19 +112,23 @@ def _retry_after(res: httpx.Response) -> float | None:
         return None
 
 
-def _error_from_response(res: httpx.Response) -> ClodVideoError:
+def _error_from_response(
+    res: httpx.Response, *, own_key: bool = False, secret: str | None = None
+) -> ClodVideoError:
     body = _parse_json(res)
     error: dict[str, Any] = {}
     if isinstance(body, dict) and isinstance(body.get("error"), dict):
         error = body["error"]
     elif isinstance(body, dict) and body.get("detail"):
         error = {"message": str(body.get("detail"))}
-    raw_code = str(error.get("code") or "")
-    raw_message = str(error.get("message") or "")
+    raw_code = redact_secret(str(error.get("code") or ""), secret)
+    raw_message = redact_secret(str(error.get("message") or ""), secret)
     detail = sanitize_text(f"{res.status_code} {raw_code}: {raw_message}", 240)
     retry_after = _retry_after(res)
     if raw_code in _ERROR_MAP:
         code, message = _ERROR_MAP[raw_code]
+        if raw_code == "invalid_api_key" and own_key:
+            message = USER_KEY_AUTH_MESSAGE
         if raw_code == "free_requests_exhausted" and retry_after is None:
             retry_after = max(1.0, 86400.0 - (time.time() % 86400.0))
         return ClodVideoError(code, message, retry_after=retry_after, http_status=res.status_code, detail=detail)
@@ -106,7 +137,8 @@ def _error_from_response(res: httpx.Response) -> ClodVideoError:
         code, message = _ERROR_MAP["content_policy_violation"]
         return ClodVideoError(code, message, http_status=res.status_code, detail=detail)
     if res.status_code in (401, 403):
-        return ClodVideoError("auth", _ERROR_MAP["invalid_api_key"][1], http_status=res.status_code, detail=detail)
+        message = USER_KEY_AUTH_MESSAGE if own_key else _ERROR_MAP["invalid_api_key"][1]
+        return ClodVideoError("auth", message, http_status=res.status_code, detail=detail)
     if res.status_code == 402:
         return ClodVideoError("quota", _DEFAULT_QUOTA_MESSAGE, http_status=res.status_code, detail=detail)
     if res.status_code == 429:
@@ -126,8 +158,10 @@ def _error_from_response(res: httpx.Response) -> ClodVideoError:
     )
 
 
-def _auth_headers(settings: Settings, *, idempotency_key: str | None = None) -> dict[str, str]:
-    headers = {"Authorization": f"Bearer {settings.clod_api_key}"}
+def _auth_headers(
+    settings: Settings, *, api_key: str | None = None, idempotency_key: str | None = None
+) -> dict[str, str]:
+    headers = {"Authorization": f"Bearer {api_key or settings.clod_api_key}"}
     if idempotency_key:
         headers["Idempotency-Key"] = idempotency_key
     return headers
@@ -135,13 +169,14 @@ def _auth_headers(settings: Settings, *, idempotency_key: str | None = None) -> 
 
 async def submit_video(
     settings: Settings, *, prompt: str, idempotency_key: str,
-    image: str | None = None, timeout: float = 45.0,
+    image: str | None = None, api_key: str | None = None, timeout: float = 45.0,
 ) -> dict[str, Any]:
     """Cria o trabalho de geração de vídeo e devolve o objeto do trabalho.
 
     ``image`` é opcional (quadro inicial em data URI ou URL) e ativa o modo
     imagem-para-vídeo do LTX 2.5, usado para continuar a história a partir do
-    último quadro da cena anterior.
+    último quadro da cena anterior. ``api_key`` é a chave opcional da conta CLōD
+    do próprio usuário; quando ausente, usa a chave do servidor.
     """
     url = settings.clod_base_url.rstrip("/") + "/videos"
     payload: dict[str, Any] = {
@@ -151,11 +186,14 @@ async def submit_video(
     }
     if image:
         payload["image"] = image
+    own_key = bool(api_key)
+    key = api_key or settings.clod_api_key
     try:
         async with httpx.AsyncClient(timeout=timeout) as client:
             res = await client.post(
-                url, json=payload, headers={**_auth_headers(settings, idempotency_key=idempotency_key),
-                                            "Content-Type": "application/json"},
+                url, json=payload,
+                headers={**_auth_headers(settings, api_key=api_key, idempotency_key=idempotency_key),
+                         "Content-Type": "application/json"},
             )
     except httpx.TimeoutException as exc:
         raise ClodVideoError(
@@ -165,10 +203,10 @@ async def submit_video(
     except httpx.HTTPError as exc:
         raise ClodVideoError(
             "unavailable", "Não foi possível conectar ao serviço de vídeo. Tente novamente.",
-            detail=sanitize_text(str(exc), 160),
+            detail=sanitize_text(redact_secret(str(exc), key), 160),
         ) from exc
     if res.status_code >= 400:
-        raise _error_from_response(res)
+        raise _error_from_response(res, own_key=own_key, secret=key)
     data = _parse_json(res)
     if not isinstance(data, dict) or not isinstance(data.get("id"), str) or not data["id"].strip():
         raise ClodVideoError(
@@ -178,12 +216,16 @@ async def submit_video(
     return data
 
 
-async def fetch_video(settings: Settings, job_id: str, timeout: float = 30.0) -> dict[str, Any]:
+async def fetch_video(
+    settings: Settings, job_id: str, *, api_key: str | None = None, timeout: float = 30.0
+) -> dict[str, Any]:
     """Consulta o estado atual do trabalho de vídeo."""
     url = settings.clod_base_url.rstrip("/") + "/videos/" + quote(job_id, safe="")
+    own_key = bool(api_key)
+    key = api_key or settings.clod_api_key
     try:
         async with httpx.AsyncClient(timeout=timeout) as client:
-            res = await client.get(url, headers=_auth_headers(settings))
+            res = await client.get(url, headers=_auth_headers(settings, api_key=api_key))
     except httpx.TimeoutException as exc:
         raise ClodVideoError(
             "unavailable", "O serviço de vídeo demorou para responder. Tentando novamente…",
@@ -192,7 +234,7 @@ async def fetch_video(settings: Settings, job_id: str, timeout: float = 30.0) ->
     except httpx.HTTPError as exc:
         raise ClodVideoError(
             "unavailable", "Não foi possível conectar ao serviço de vídeo. Tentando novamente…",
-            detail=sanitize_text(str(exc), 160),
+            detail=sanitize_text(redact_secret(str(exc), key), 160),
         ) from exc
     if res.status_code >= 400:
         if res.status_code == 404:
@@ -200,7 +242,7 @@ async def fetch_video(settings: Settings, job_id: str, timeout: float = 30.0) ->
                 "not_found", "O vídeo não foi encontrado no serviço de vídeo.",
                 http_status=404, detail="trabalho não encontrado",
             )
-        raise _error_from_response(res)
+        raise _error_from_response(res, own_key=own_key, secret=key)
     data = _parse_json(res)
     if not isinstance(data, dict):
         raise ClodVideoError(
@@ -210,12 +252,16 @@ async def fetch_video(settings: Settings, job_id: str, timeout: float = 30.0) ->
     return data
 
 
-async def download_video(settings: Settings, job_id: str, timeout: float = 180.0) -> bytes:
+async def download_video(
+    settings: Settings, job_id: str, *, api_key: str | None = None, timeout: float = 180.0
+) -> bytes:
     """Baixa o arquivo do vídeo concluído (rota autenticada; não depende do link assinado de 24 h)."""
     url = settings.clod_base_url.rstrip("/") + "/videos/" + quote(job_id, safe="") + "/content"
+    own_key = bool(api_key)
+    key = api_key or settings.clod_api_key
     try:
         async with httpx.AsyncClient(timeout=timeout) as client:
-            res = await client.get(url, headers=_auth_headers(settings))
+            res = await client.get(url, headers=_auth_headers(settings, api_key=api_key))
     except httpx.TimeoutException as exc:
         raise ClodVideoError(
             "unavailable", "O serviço de vídeo demorou para entregar o arquivo. Tente novamente.",
@@ -224,8 +270,51 @@ async def download_video(settings: Settings, job_id: str, timeout: float = 180.0
     except httpx.HTTPError as exc:
         raise ClodVideoError(
             "unavailable", "Não foi possível baixar o vídeo do serviço de vídeo. Tente novamente.",
-            detail=sanitize_text(str(exc), 160),
+            detail=sanitize_text(redact_secret(str(exc), key), 160),
         ) from exc
     if res.status_code >= 400:
-        raise _error_from_response(res)
+        raise _error_from_response(res, own_key=own_key, secret=key)
     return res.content
+
+
+async def validate_api_key(settings: Settings, api_key: str, *, timeout: float = 15.0) -> bool:
+    """Confere no CLōD se a chave do usuário é aceita, sem gerar vídeo nem consumir cota.
+
+    Retorna ``True`` quando a chave autentica e ``False`` quando o CLōD a recusa
+    (401/403). Falhas de rede, limite de tentativas e respostas inesperadas levantam
+    ``ClodVideoError`` para o chamador avisar que não foi possível validar agora.
+    """
+    key = normalize_api_key(api_key)
+    if not key:
+        return False
+    url = settings.clod_base_url.rstrip("/") + "/videos?limit=1"
+    try:
+        async with httpx.AsyncClient(timeout=timeout) as client:
+            res = await client.get(url, headers={"Authorization": f"Bearer {key}"})
+    except httpx.TimeoutException as exc:
+        raise ClodVideoError(
+            "unavailable", "O CLōD demorou para responder ao validar a chave. Tente novamente.",
+            detail="timeout ao validar a chave do usuário",
+        ) from exc
+    except httpx.HTTPError as exc:
+        raise ClodVideoError(
+            "unavailable", "Não foi possível conectar ao CLōD para validar a chave. Tente novamente.",
+            detail=sanitize_text(redact_secret(str(exc), key), 160),
+        ) from exc
+    if res.status_code == 200:
+        data = _parse_json(res)
+        if isinstance(data, dict) and isinstance(data.get("data"), list):
+            return True
+        raise ClodVideoError(
+            "unavailable", "O CLōD respondeu de forma inesperada ao validar a chave. Tente novamente.",
+            http_status=res.status_code, detail="resposta inesperada ao validar a chave",
+        )
+    if res.status_code in (401, 403):
+        return False
+    err = _error_from_response(res, own_key=True, secret=key)
+    if err.code == "rate_limited":
+        raise err
+    raise ClodVideoError(
+        "unavailable", "O CLōD não conseguiu validar a chave agora. Tente novamente em instantes.",
+        http_status=res.status_code, detail=err.detail,
+    )

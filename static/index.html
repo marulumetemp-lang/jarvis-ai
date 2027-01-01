@@ -9,8 +9,8 @@
   <title>JARVIS AI — Criado por Daniel</title>
   <link rel="icon" type="image/svg+xml" href="/static/img/favicon.svg">
   <link rel="stylesheet" href="/static/fonts/fonts.css">
-  <link rel="stylesheet" href="/static/css/style.css?v=20270101-4">
-  <script src="/static/js/app.js?v=20270101-4" defer></script>
+  <link rel="stylesheet" href="/static/css/style.css?v=20270101-5">
+  <script src="/static/js/app.js?v=20270101-5" defer></script>
 </head>
 <body>
 
@@ -319,11 +319,44 @@
           <div class="page-head">
             <span class="eyebrow">Estúdio de vídeo</span>
             <h2>Gere vídeos curtos de <i>5 segundos</i>.</h2>
-            <p>Descreva a cena e o JARVIS cria um clipe de 5 segundos com áudio usando o modelo gratuito LTX 2.5 (CLōD). São até 3 vídeos grátis por dia em todo o servidor, renovados à meia-noite (UTC). A história fica salva neste navegador para você continuar no dia seguinte ou começar do zero.</p>
+            <p>Descreva a cena e o JARVIS cria um clipe de 5 segundos com áudio usando o modelo gratuito LTX 2.5 (CLōD). São até 3 vídeos grátis por dia em todo o servidor; conecte sua conta CLōD gratuita para ter 3 vídeos grátis por dia só para você. O limite é renovado à meia-noite (UTC). A história fica salva neste navegador para você continuar no dia seguinte ou começar do zero.</p>
           </div>
 
           <div class="image-layout">
             <form class="panel image-form" id="videoForm" autocomplete="off">
+              <div class="clod-box" id="videoClodBox">
+                <div class="clod-head">
+                  <span class="story-eyebrow">Sua conta CLōD</span>
+                  <span class="clod-state" id="clodState">Não conectada</span>
+                </div>
+                <p class="clod-lead">Conecte sua conta gratuita do CLōD para ter <strong>3 vídeos grátis por dia só para você</strong>, sem dividir a cota do servidor.</p>
+                <div class="clod-connected" id="clodConnected" hidden>
+                  <p class="clod-status">
+                    <svg class="icon"><use href="#i-check"/></svg>
+                    <span>Conta CLōD conectada. Seus vídeos usam a sua cota de 3 vídeos grátis por dia.</span>
+                  </p>
+                  <p class="clod-note" id="clodSavedNote" hidden></p>
+                  <div class="clod-actions">
+                    <button type="button" class="btn btn-glass btn-sm" id="clodChangeBtn">Trocar chave</button>
+                    <button type="button" class="btn btn-glass btn-sm" id="clodDisconnectBtn">Desconectar</button>
+                  </div>
+                </div>
+                <div class="clod-form" id="clodForm">
+                  <ol class="clod-steps">
+                    <li>Entre ou crie sua conta grátis no CLōD (pode usar a mesma conta do Google) em <a href="https://app.clod.io/auth" target="_blank" rel="noopener noreferrer">app.clod.io/auth</a>.</li>
+                    <li>Abra <a href="https://app.clod.io/user/api-keys" target="_blank" rel="noopener noreferrer">app.clod.io/user/api-keys</a>, clique em <strong>Generate Key</strong> e copie a chave.</li>
+                    <li>Cole a chave abaixo e clique em <strong>Conectar</strong>.</li>
+                  </ol>
+                  <label class="field-label" for="clodKeyInput">Chave de API do CLōD</label>
+                  <div class="clod-key-row">
+                    <input class="input" id="clodKeyInput" type="password" maxlength="1024" placeholder="Cole a chave de API do CLōD" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" aria-describedby="clodKeyHelp">
+                    <button type="button" class="btn btn-primary btn-sm" id="clodConnectBtn"><span id="clodConnectLabel">Conectar</span></button>
+                    <button type="button" class="btn btn-glass btn-sm" id="clodCancelBtn" hidden>Cancelar</button>
+                  </div>
+                  <p class="help" id="clodKeyHelp">A chave fica salva somente neste navegador (separada por conta Google) e é usada apenas para gerar os seus vídeos. Ela não é gravada no servidor nem exibida de novo. Você pode desconectar quando quiser.</p>
+                </div>
+                <div class="image-alert" id="clodAlert" role="status" hidden></div>
+              </div>
               <div class="story-box" id="videoStoryBox" hidden>
                 <div class="story-head">
                   <span class="story-eyebrow">História em andamento</span>
@@ -397,7 +430,7 @@
               <span class="eyebrow">Como funciona</span>
               <ul class="info-list">
                 <li><b>01</b><span>A descrição é enviada ao serviço de vídeo CLōD, que gera um clipe de 5 segundos com áudio no modelo gratuito LTX 2.5.</span></li>
-                <li><b>02</b><span>São até 3 vídeos grátis por dia em todo o servidor. A cota é reservada antes do envio e renovada à meia-noite (UTC). Se a geração falhar, a vaga é devolvida.</span></li>
+                <li><b>02</b><span>São até 3 vídeos grátis por dia em todo o servidor. Se você conectar sua conta CLōD, passa a usar a cota da sua conta: 3 vídeos grátis por dia só para você. A cota é reservada antes do envio e renovada à meia-noite (UTC). Se a geração falhar, a vaga é devolvida.</span></li>
                 <li><b>03</b><span>Cada vídeo pode ser uma cena da mesma história: ao continuar, o JARVIS envia ao modelo o último quadro e a descrição da cena anterior. A história fica salva neste navegador — assim você pode continuar no dia seguinte ou começar do zero.</span></li>
                 <li><b>04</b><span>A geração é assíncrona: você pode acompanhar o andamento nesta tela. O vídeo só aparece depois de ficar pronto e validado, e o arquivo MP4 fica salvo no servidor do JARVIS AI.</span></li>
               </ul>
@@ -432,7 +465,7 @@
               </details>
               <details class="faq-item">
                 <summary>Como funcionam os vídeos de 5 segundos? <svg class="icon"><use href="#i-chevron"/></svg></summary>
-                <p>Na seção <em>Vídeos</em>, descreva a cena e o JARVIS gera um clipe de 5 segundos com áudio usando o modelo gratuito LTX 2.5 do serviço CLōD. São até 3 vídeos grátis por dia em todo o servidor — a cota é compartilhada entre os usuários e renovada à meia-noite (UTC). A geração leva cerca de um minuto e você pode acompanhar o andamento na própria tela. Se a geração falhar, a vaga do dia é devolvida; o arquivo MP4 fica salvo no servidor, vinculado à sua conta, e só você pode assistir, baixar ou excluir.</p>
+                <p>Na seção <em>Vídeos</em>, descreva a cena e o JARVIS gera um clipe de 5 segundos com áudio usando o modelo gratuito LTX 2.5 do serviço CLōD. São até 3 vídeos grátis por dia em todo o servidor — a cota é compartilhada entre os usuários e renovada à meia-noite (UTC). Para ter 3 vídeos grátis por dia só para você, conecte sua conta gratuita do CLōD na própria seção Vídeos: entre no CLōD (pode usar a mesma conta do Google), gere uma chave de API e cole no JARVIS. A chave fica salva somente no seu navegador e é usada apenas nos seus vídeos. A geração leva cerca de um minuto e você pode acompanhar o andamento na própria tela. Se a geração falhar, a vaga do dia é devolvida; o arquivo MP4 fica salvo no servidor, vinculado à sua conta, e só você pode assistir, baixar ou excluir.</p>
               </details>
               <details class="faq-item">
                 <summary>Como faço o JARVIS analisar uma imagem? <svg class="icon"><use href="#i-chevron"/></svg></summary>
@@ -452,11 +485,11 @@
               </details>
               <details class="faq-item">
                 <summary>Onde ficam salvos meus dados? <svg class="icon"><use href="#i-chevron"/></svg></summary>
-                <p>As conversas, as imagens geradas, os vídeos gerados, as imagens enviadas para análise e o histórico ficam em um banco SQLite e em arquivos no servidor do JARVIS AI, vinculados à sua conta (quando você entra com o Google) ou a um cookie assinado deste navegador. Se você usa o login com o Google, guardamos apenas o identificador da conta, nome, e-mail e foto de perfil para autenticá-lo — não acessamos e-mails, arquivos ou outros dados da sua conta Google. As imagens enviadas são privadas da sua conta, usadas apenas para responder e removidas automaticamente após 3 dias (e também em reinícios do servidor). O conteúdo necessário para responder é enviado ao provedor de IA configurado. As chaves de API ficam somente no servidor, em variáveis de ambiente, e nunca são enviadas ao navegador. Veja a <a href="/privacidade">Política de privacidade</a>.</p>
+                <p>As conversas, as imagens geradas, os vídeos gerados, as imagens enviadas para análise e o histórico ficam em um banco SQLite e em arquivos no servidor do JARVIS AI, vinculados à sua conta (quando você entra com o Google) ou a um cookie assinado deste navegador. Se você usa o login com o Google, guardamos apenas o identificador da conta, nome, e-mail e foto de perfil para autenticá-lo — não acessamos e-mails, arquivos ou outros dados da sua conta Google. As imagens enviadas são privadas da sua conta, usadas apenas para responder e removidas automaticamente após 3 dias (e também em reinícios do servidor). O conteúdo necessário para responder é enviado ao provedor de IA configurado. As chaves dos provedores de IA do servidor ficam somente no servidor, em variáveis de ambiente, e nunca são enviadas ao navegador. A chave opcional da sua conta CLōD fica salva apenas no seu navegador (separada por conta Google) e é enviada ao servidor somente para validar a conexão e gerar os seus vídeos; o servidor não a grava em banco nem em logs. Veja a <a href="/privacidade">Política de privacidade</a>.</p>
               </details>
               <details class="faq-item">
                 <summary>Existe um limite de uso? <svg class="icon"><use href="#i-chevron"/></svg></summary>
-                <p>Sim. Além dos limites de cada provedor, o servidor aplica limites próprios por usuário e globais (mensagens por minuto, mensagens por dia, imagens por dia, vídeos por dia e concorrência). Os vídeos têm um limite gratuito de até 3 por dia em todo o servidor. Os limites aparecem no painel de configurações junto com o uso medido do dia e são renovados à meia-noite UTC.</p>
+                <p>Sim. Além dos limites de cada provedor, o servidor aplica limites próprios por usuário e globais (mensagens por minuto, mensagens por dia, imagens por dia, vídeos por dia e concorrência). Os vídeos têm um limite gratuito de até 3 por dia em todo o servidor; se você conectar sua conta CLōD, o limite gratuito de 3 vídeos por dia passa a ser o da sua conta CLōD. Os limites aparecem no painel de configurações junto com o uso medido do dia e são renovados à meia-noite UTC.</p>
               </details>
               <details class="faq-item">
                 <summary>Como entro em contato com o suporte? <svg class="icon"><use href="#i-chevron"/></svg></summary>
@@ -547,7 +580,7 @@
             <span id="accountCardEmail"></span>
           </div>
         </div>
-        <p class="help" id="accessHelp">Acesso livre: qualquer pessoa pode usar o JARVIS AI sem código de acesso, dentro dos limites diários do servidor. As chaves de API ficam somente no servidor, em variáveis de ambiente (.env), e nunca são enviadas ao navegador.</p>
+        <p class="help" id="accessHelp">Acesso livre: qualquer pessoa pode usar o JARVIS AI sem código de acesso, dentro dos limites diários do servidor. As chaves dos provedores de IA ficam somente no servidor, em variáveis de ambiente (.env), e nunca são enviadas ao navegador. A chave opcional da sua conta CLōD fica salva somente neste navegador (separada por conta Google) e é usada apenas para gerar os seus vídeos.</p>
         <a class="btn btn-google btn-block" id="settingsGoogleLogin" href="/api/auth/google/start" hidden>
           <svg class="icon icon-google"><use href="#i-google"/></svg><span>Entrar com Google</span>
         </a>
