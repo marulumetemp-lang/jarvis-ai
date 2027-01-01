@@ -15,6 +15,7 @@ class ChatRequest(BaseModel):
     conversation_id: str | None = Field(default=None, pattern=r"^[a-f0-9]{32}$")
     provider: str | None = Field(default=None, max_length=32, pattern=r"^[a-z0-9_-]+$")
     model: str | None = Field(default=None, max_length=128, pattern=r"^[A-Za-z0-9._:/\-]+$")
+    image_id: str | None = Field(default=None, pattern=r"^[a-f0-9]{32}$")
 
     @field_validator("message")
     @classmethod
@@ -31,6 +32,19 @@ class ChatRequest(BaseModel):
             return None
         cleaned = value.strip()
         return cleaned or None
+
+
+class UploadRequest(BaseModel):
+    """Imagem enviada em base64 (aceita também data URL) para análise no chat."""
+
+    image_base64: str = Field(min_length=16, max_length=15_000_000)
+    file_name: str | None = Field(default=None, max_length=160)
+
+    @field_validator("file_name")
+    @classmethod
+    def _clean_file_name(cls, value: str | None) -> str | None:
+        cleaned = " ".join((value or "").replace("\\", "/").split("/")[-1].split())
+        return cleaned[:120] or None
 
 
 class ImageRequest(BaseModel):

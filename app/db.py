@@ -31,9 +31,21 @@ CREATE TABLE IF NOT EXISTS messages (
     total_tokens INTEGER,
     thoughts_tokens INTEGER,
     latency_ms INTEGER,
-    fallback_used INTEGER NOT NULL DEFAULT 0
+    fallback_used INTEGER NOT NULL DEFAULT 0,
+    image_id TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_msg_conv ON messages(conversation_id, id);
+
+CREATE TABLE IF NOT EXISTS uploads (
+    id TEXT PRIMARY KEY,
+    client_id TEXT NOT NULL,
+    original_name TEXT,
+    stored_name TEXT NOT NULL,
+    mime TEXT NOT NULL,
+    size_bytes INTEGER,
+    created_at REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_upload_client ON uploads(client_id, created_at DESC);
 
 CREATE TABLE IF NOT EXISTS images (
     id TEXT PRIMARY KEY,
@@ -123,6 +135,10 @@ class Database:
         with closing(self._connect()) as conn:
             conn.execute("PRAGMA journal_mode = WAL")
             conn.executescript(SCHEMA)
+            # Migração suave para bancos criados antes do suporte a imagens no chat.
+            columns = {row["name"] for row in conn.execute("PRAGMA table_info(messages)").fetchall()}
+            if "image_id" not in columns:
+                conn.execute("ALTER TABLE messages ADD COLUMN image_id TEXT")
             conn.commit()
 
     # ------------------------------------------------------------------ conversas
@@ -202,18 +218,19 @@ class Database:
         thoughts_tokens: int | None = None,
         latency_ms: int | None = None,
         fallback_used: bool = False,
+        image_id: str | None = None,
     ) -> dict[str, Any]:
         now = time.time()
         with closing(self._connect()) as conn, conn:
             cur = conn.execute(
                 """
                 INSERT INTO messages (conversation_id, role, content, provider, model, created_at,
-                    prompt_tokens, output_tokens, total_tokens, thoughts_tokens, latency_ms, fallback_used)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    prompt_tokens, output_tokens, total_tokens, thoughts_tokens, latency_ms, fallback_used, image_id)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     conversation_id, role, content, provider, model, now,
-                    prompt_tokens, output_tokens, total_tokens, thoughts_tokens, latency_ms, int(fallback_used),
+                    prompt_tokens, output_tokens, total_tokens, thoughts_tokens, latency_ms, int(fallback_used), image_id,
                 ),
             )
             msg_id = cur.lastrowid
@@ -222,6 +239,7 @@ class Database:
             "provider": provider, "model": model, "created_at": now,
             "prompt_tokens": prompt_tokens, "output_tokens": output_tokens, "total_tokens": total_tokens,
             "thoughts_tokens": thoughts_tokens, "latency_ms": latency_ms, "fallback_used": bool(fallback_used),
+            "image_id": image_id,
         }
 
     def get_messages(self, conversation_id: str) -> list[dict[str, Any]]:
@@ -383,6 +401,63 @@ class Database:
                 return None
             conn.execute("DELETE FROM images WHERE id = ?", (image_id,))
             return dict(row)
+
+    # ------------------------------------------------------------------ uploads de imagem (chat com visão)
+    def add_upload(
+        self, *, client_id: str, original_name: str | None, stored_name: str, mime: str,
+        size_bytes: int, upload_id: str | None = None,
+    ) -> dict[str, Any]:
+        upload_id = upload_id or uuid.uuid4().hex
+        now = time.time()
+        with closing(self._connect()) as conn, conn:
+            conn.execute(
+                """
+                INSERT INTO uploads (id, client_id, original_name, stored_name, mime, size_bytes, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+                """,
+                (upload_id, client_id, original_name, stored_name, mime, size_bytes, now),
+            )
+        return {
+            "id": upload_id, "client_id": client_id, "original_name": original_name,
+            "stored_name": stored_name, "mime": mime, "size_bytes": size_bytes, "created_at": now,
+        }
+
+    def get_upload(self, upload_id: str) -> dict[str, Any] | None:
+        with closing(self._connect()) as conn:
+            row = conn.execute("SELECT * FROM uploads WHERE id = ?", (upload_id,)).fetchone()
+        return _row_to_dict(row)
+
+    def prune_uploads(self, older_than: float) -> list[dict[str, Any]]:
+        """Remove registros de uploads antigos e devolve os removidos (para apagar os arquivos)."""
+        with closing(self._connect()) as conn, conn:
+            rows = conn.execute("SELECT * FROM uploads WHERE created_at < ?", (older_than,)).fetchall()
+            if rows:
+                conn.execute("DELETE FROM uploads WHERE created_at < ?", (older_than,))
+        return [dict(r) for r in rows]
+
+    def prune_uploads_budget(self, max_bytes: int) -> list[dict[str, Any]]:
+        """Mantém os uploads mais recentes dentro de um orçamento total de bytes (disco protegido)."""
+        with closing(self._connect()) as conn, conn:
+            rows = conn.execute(
+                "SELECT id, size_bytes FROM uploads ORDER BY created_at DESC, rowid DESC"
+            ).fetchall()
+            kept = 0
+            remove_ids: list[str] = []
+            for index, row in enumerate(rows):
+                size = int(row["size_bytes"] or 0)
+                # o upload mais recente é sempre mantido, mesmo que sozinho passe do orçamento
+                if index == 0 or kept + size <= max_bytes:
+                    kept += size
+                else:
+                    remove_ids.append(row["id"])
+            if not remove_ids:
+                return []
+            placeholders = ",".join("?" for _ in remove_ids)
+            removed = conn.execute(
+                f"SELECT * FROM uploads WHERE id IN ({placeholders})", remove_ids
+            ).fetchall()
+            conn.execute(f"DELETE FROM uploads WHERE id IN ({placeholders})", remove_ids)
+        return [dict(r) for r in removed]
 
     # ------------------------------------------------------------------ suporte
     def add_ticket(

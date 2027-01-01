@@ -58,6 +58,7 @@ class GeminiProvider(BaseProvider):
     display_name = "Google Gemini"
     supports_chat = True
     supports_image = True
+    supports_vision = True
 
     def __init__(self, *, api_key: str, chat_model: str, image_model: str,
                  chat_timeout: float = 45.0, image_timeout: float = 120.0):
@@ -100,7 +101,23 @@ class GeminiProvider(BaseProvider):
         }
 
     # ------------------------------------------------------------ chat
-    def chat(self, messages: list[dict[str, str]], system: str, max_output_tokens: int,
+    @staticmethod
+    def _message_parts(message: dict[str, Any]) -> list[Any]:
+        parts: list[Any] = []
+        text = message.get("content") or ""
+        if text:
+            parts.append(genai_types.Part.from_text(text=text))
+        for image in message.get("images") or []:
+            data = image.get("data")
+            if not data:
+                continue
+            mime = image.get("mime") or "image/jpeg"
+            parts.append(genai_types.Part.from_bytes(data=data, mime_type=mime))
+        if not parts:
+            parts.append(genai_types.Part.from_text(text=" "))
+        return parts
+
+    def chat(self, messages: list[dict[str, Any]], system: str, max_output_tokens: int,
              model: str | None = None) -> ChatResult:
         model_name = (model or self.chat_model).strip()
         if not self.configured:
@@ -111,7 +128,7 @@ class GeminiProvider(BaseProvider):
             contents = [
                 genai_types.Content(
                     role="model" if m["role"] == "assistant" else "user",
-                    parts=[genai_types.Part.from_text(text=m["content"])],
+                    parts=self._message_parts(m),
                 )
                 for m in messages
             ]

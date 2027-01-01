@@ -104,6 +104,31 @@ def test_local_mode_requires_direct_loopback_without_proxy_headers(tmp_path):
         assert remote_client.get("/api/auth/status").json()["authenticated"] is False
 
 
+def test_open_access_mode_without_code(tmp_path):
+    settings = Settings(
+        open_access=True, access_code="", secret_key="k" * 48, data_dir=tmp_path / "data",
+        max_retries_per_candidate=0, retry_delay_seconds=0.0,
+    )
+    providers = [FakeProvider("gemini", "Google Gemini", chat_model="gemini-fake")]
+    with TestClient(create_app(settings, providers), client=("203.0.113.20", 5000)) as client:
+        auth = client.get("/api/auth/status")
+        assert auth.status_code == 200
+        body = auth.json()
+        assert body["required"] is False and body["authenticated"] is True and body["open_access"] is True
+        # qualquer visitante remoto usa a API sem login
+        assert client.get("/api/status").status_code == 200
+        assert client.get("/api/conversations").status_code == 200
+        chat = client.post("/api/chat", json={"message": "Oi, JARVIS"})
+        assert chat.status_code == 200
+        assert chat.json()["assistant_message"]["provider"] == "gemini"
+        # login não é necessário nem permitido
+        assert client.post("/api/auth/login", json={"code": "qualquer"}).status_code == 400
+        # logout não bloqueia o acesso público
+        out = client.post("/api/auth/logout")
+        assert out.status_code == 200 and out.json()["authenticated"] is True
+        assert client.get("/api/status").status_code == 200
+
+
 def test_login_rate_limit(tmp_path):
     settings = Settings(access_code="certo", secret_key="k" * 48, data_dir=tmp_path / "data",
                         login_rate_limit_per_10min=3)

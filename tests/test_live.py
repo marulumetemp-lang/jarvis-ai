@@ -29,8 +29,12 @@ def live_client():
     settings.ensure_dirs()
     app = create_app(settings)
     with TestClient(app) as client:
-        res = client.post("/api/auth/login", json={"code": settings.access_code})
-        assert res.status_code == 200, "Defina JARVIS_ACCESS_CODE no .env ou use o código correto."
+        if settings.open_access:
+            status = client.get("/api/auth/status").json()
+            assert status["authenticated"] is True
+        else:
+            res = client.post("/api/auth/login", json={"code": settings.access_code})
+            assert res.status_code == 200, "Defina JARVIS_ACCESS_CODE (ou JARVIS_OPEN_ACCESS=true) no .env."
         yield client, settings
 
 

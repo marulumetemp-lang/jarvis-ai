@@ -63,6 +63,7 @@ class OpenAICompatProvider(BaseProvider):
         image_timeout: float = 120.0,
         image_size: str = "1024x1024",
         max_output_tokens: int | None = None,
+        supports_vision: bool = True,
     ):
         super().__init__(chat_model=chat_model, image_model=image_model)
         self.name = name
@@ -73,6 +74,7 @@ class OpenAICompatProvider(BaseProvider):
         self._image_timeout = image_timeout
         self._image_size = image_size
         self.supports_image = bool(image_model)
+        self.supports_vision = bool(supports_vision)
         self._uses_max_completion_tokens = "api.openai.com" in self._base_url
         self._client = None
         self._image_client = None
@@ -90,13 +92,28 @@ class OpenAICompatProvider(BaseProvider):
         return bool(self._api_key and self._base_url and self._client is not None)
 
     # ------------------------------------------------------------ chat
-    def chat(self, messages: list[dict[str, str]], system: str, max_output_tokens: int,
+    @staticmethod
+    def _message_content(message: dict[str, Any]) -> Any:
+        images = message.get("images") or []
+        if not images:
+            return message.get("content") or ""
+        parts: list[dict[str, Any]] = [{"type": "text", "text": message.get("content") or " "}]
+        for image in images:
+            data = image.get("data")
+            if not data:
+                continue
+            mime = image.get("mime") or "image/jpeg"
+            b64 = base64.b64encode(data).decode("ascii")
+            parts.append({"type": "image_url", "image_url": {"url": f"data:{mime};base64,{b64}"}})
+        return parts
+
+    def chat(self, messages: list[dict[str, Any]], system: str, max_output_tokens: int,
              model: str | None = None) -> ChatResult:
         model_name = (model or self.chat_model).strip()
         if not self.configured or not model_name:
             raise ProviderError(ERR_CONFIG, f"O provedor {self.display_name} não está configurado para chat.")
         payload = [{"role": "system", "content": system}]
-        payload += [{"role": m["role"], "content": m["content"]} for m in messages]
+        payload += [{"role": m["role"], "content": self._message_content(m)} for m in messages]
         kwargs: dict[str, Any] = {"model": model_name, "messages": payload}
         if self._uses_max_completion_tokens:
             kwargs["max_completion_tokens"] = int(max_output_tokens)

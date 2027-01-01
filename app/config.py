@@ -26,10 +26,14 @@ PROVIDER_DISPLAY = {
 }
 
 DEFAULT_SYSTEM_PROMPT = (
-    "Você é o JARVIS AI, assistente pessoal de {owner}. "
+    "Você é o JARVIS AI, assistente virtual criado por {owner}, disponível gratuitamente para todas as pessoas. "
+    "Atenda todo mundo com cordialidade, paciência e respeito. "
     "Responda por padrão em português do Brasil, com clareza, precisão e objetividade; "
     "se o usuário escrever em outro idioma, responda nesse idioma. "
     "Você ajuda com perguntas gerais, explicações, programação, criação de textos e tarefas do dia a dia. "
+    "Quando o usuário enviar uma imagem, observe-a com atenção e analise-a de verdade (objetos, pessoas, texto, cores, "
+    "cenas, gráficos, prints e detalhes relevantes), respondendo ao que foi perguntado sobre ela; nunca diga que não "
+    "consegue ver imagens quando uma imagem foi anexada. "
     "Em programação, entregue código completo e funcional em blocos de código. "
     "Quando não tiver certeza ou não souber algo, diga isso claramente; nunca invente fatos, fontes ou dados. "
     "Você não tem acesso à internet, a arquivos do servidor nem a ferramentas externas nesta conversa. "
@@ -74,6 +78,7 @@ class Settings:
     # Identidade / acesso
     owner_name: str = "Daniel"
     access_code: str = ""
+    open_access: bool = False  # True = acesso público livre, sem código de acesso
     secret_key: str = ""
     data_dir: Path = BASE_DIR / "data"
 
@@ -104,6 +109,8 @@ class Settings:
     custom_model: str = ""
     custom_image_model: str = ""
     custom_name: str = "Provedor personalizado"
+    # Visão: provedores compatíveis com OpenAI aceitam imagens quando True (desative se o modelo for só texto)
+    openai_vision: bool = True
     # Pollinations: geração de imagens gratuita e sem chave (último recurso de imagem)
     pollinations_enabled: bool = True
     pollinations_image_model: str = "flux"
@@ -142,6 +149,8 @@ class Settings:
     history_max_chars: int = 12000
     max_conversations_per_user: int = 100
     max_request_body_bytes: int = 64 * 1024
+    max_upload_bytes: int = 5 * 1024 * 1024  # tamanho máximo da imagem enviada para análise
+    max_upload_storage_bytes: int = 256 * 1024 * 1024  # orçamento total em disco para uploads de imagem
     session_ttl_seconds: int = 14 * 24 * 3600
 
     # E-mail (Gmail via SMTP com Senha de App, ou outro SMTP)
@@ -170,6 +179,15 @@ class Settings:
         return self.data_dir / "generated"
 
     @property
+    def uploads_dir(self) -> Path:
+        return self.data_dir / "uploads"
+
+    @property
+    def max_upload_body_bytes(self) -> int:
+        # base64 ocupa ~4/3 do tamanho binário; margem para o JSON e nomes de arquivo
+        return int(self.max_upload_bytes * 4 / 3) + 64 * 1024
+
+    @property
     def email_configured(self) -> bool:
         return bool(self.smtp_host and (self.smtp_user or self.smtp_from) and self.support_to_email)
 
@@ -181,6 +199,7 @@ class Settings:
     def ensure_dirs(self) -> None:
         self.data_dir.mkdir(parents=True, exist_ok=True)
         self.generated_dir.mkdir(parents=True, exist_ok=True)
+        self.uploads_dir.mkdir(parents=True, exist_ok=True)
 
     # ---------- construção ----------
     @classmethod
@@ -190,6 +209,7 @@ class Settings:
         s = cls(
             owner_name=_env("OWNER_NAME", "Daniel") or "Daniel",
             access_code=_env("JARVIS_ACCESS_CODE"),
+            open_access=_env_bool("JARVIS_OPEN_ACCESS", False),
             secret_key=_env("JARVIS_SECRET_KEY"),
             data_dir=Path(_env("JARVIS_DATA_DIR", str(BASE_DIR / "data"))),
             gemini_api_key=_env("GEMINI_API_KEY") or _env("GOOGLE_API_KEY"),
@@ -215,6 +235,7 @@ class Settings:
             custom_model=_env("CUSTOM_MODEL"),
             custom_image_model=_env("CUSTOM_IMAGE_MODEL"),
             custom_name=_env("CUSTOM_NAME", "Provedor personalizado"),
+            openai_vision=_env_bool("OPENAI_VISION", True),
             pollinations_enabled=_env_bool("POLLINATIONS_ENABLED", True),
             pollinations_image_model=_env("POLLINATIONS_IMAGE_MODEL", "flux") or "flux",
             pollinations_base_url=_env("POLLINATIONS_BASE_URL", "https://image.pollinations.ai") or "https://image.pollinations.ai",
@@ -242,6 +263,10 @@ class Settings:
             history_max_messages=_env_int("HISTORY_MAX_MESSAGES", 12, 2, 60),
             history_max_chars=_env_int("HISTORY_MAX_CHARS", 12000, 500, 200000),
             max_conversations_per_user=_env_int("MAX_CONVERSATIONS_PER_USER", 100, 1, 1000),
+            max_upload_bytes=_env_int("MAX_UPLOAD_BYTES", 5 * 1024 * 1024, 100 * 1024, 10 * 1024 * 1024),
+            max_upload_storage_bytes=_env_int(
+                "MAX_UPLOAD_STORAGE_BYTES", 256 * 1024 * 1024, 10 * 1024 * 1024, 10 * 1024 * 1024 * 1024
+            ),
             smtp_host=_env("SMTP_HOST"),
             smtp_port=_env_int("SMTP_PORT", 587, 1, 65535),
             smtp_user=_env("SMTP_USER"),
@@ -258,8 +283,13 @@ class Settings:
             s.warnings.append("JARVIS_SECRET_KEY não definido: usando chave temporária (sessões caem ao reiniciar).")
         if len(s.secret_key) < 32:
             s.warnings.append("JARVIS_SECRET_KEY curto: use ao menos 32 caracteres aleatórios.")
-        if not s.access_code:
-            s.warnings.append("JARVIS_ACCESS_CODE não definido: somente acesso local direto será permitido.")
+        if not s.access_code and not s.open_access:
+            s.warnings.append(
+                "JARVIS_ACCESS_CODE não definido: somente acesso local direto será permitido "
+                "(use JARVIS_OPEN_ACCESS=true para liberar o acesso público sem código)."
+            )
+        if s.open_access:
+            s.warnings.append("JARVIS_OPEN_ACCESS=true: acesso público liberado sem código de acesso.")
         if not isinstance(s.data_dir, Path):
             s.data_dir = Path(s.data_dir)
         return s

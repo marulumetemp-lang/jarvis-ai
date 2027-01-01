@@ -1,15 +1,15 @@
 ﻿# JARVIS AI — Criado por Daniel
 
-Assistente pessoal de IA com visual **ELITE** (preto, vermelho e branco), chat em tempo real, geração real de imagens, voz pelo navegador (fala e escuta), histórico de conversas, painel de configurações e suporte com envio real de e-mail.
+Assistente de IA com visual **ELITE** (preto, vermelho e branco), **acesso público livre (sem senha)**, chat em tempo real, **análise de imagens por visão real (anexe uma foto e peça para o JARVIS analisar)**, geração real de imagens, voz pelo navegador (fala e escuta), histórico de conversas, painel de configurações e suporte com envio real de e-mail.
 
 - **Backend:** Python + FastAPI + SQLite (arquivo local, sem servidor de banco externo).
 - **Frontend:** HTML/CSS/JavaScript puros (sem etapa de build), servidos pelo próprio FastAPI.
 - **IA:** Google Gemini pelo SDK oficial (`google-genai`) + provedores compatíveis com OpenAI (OpenAI, Groq, OpenRouter, DeepSeek ou endpoint próprio), com fallback controlado entre provedores.
 - **Imagens:** geração real pelo Gemini ou provedor compatível com OpenAI e, como último recurso gratuito já conectado, o **Pollinations** (sem chave; devolve uma imagem real gerada por difusão, com limite próprio da camada anônima).
 - **Voz:** Web Speech API nativa do navegador (`SpeechRecognition` para escutar e `speechSynthesis` para ler) — sem custo de API.
-- **Segurança:** código de acesso, cookies assinados, limites por minuto/dia, proteção contra abuso e cabeçalhos de segurança.
+- **Segurança:** acesso público sem senha (ou código opcional), cookies assinados, limites por minuto/dia, proteção contra abuso e cabeçalhos de segurança.
 
-> **Estado deste pacote:** publicado no Render (plano gratuito) em **https://jarvis-ai-q8vm.onrender.com** — entre com o código de acesso configurado no `.env`. Como o plano é gratuito, o serviço dorme após cerca de 15 minutos sem acessos (o primeiro acesso depois disso demora ~30–60 s) e o armazenamento é efêmero. Este README traz o passo a passo para publicar em outro lugar, migrar ou ativar disco persistente.
+> **Estado deste pacote:** publicado no Render (plano gratuito) em **https://jarvis-ai-q8vm.onrender.com** — **acesso livre para todo mundo, sem código/senha** (`JARVIS_OPEN_ACCESS=true`), com análise de imagens no chat. Como o plano é gratuito, o serviço dorme após cerca de 15 minutos sem acessos (o primeiro acesso depois disso demora ~30–60 s) e o armazenamento é efêmero. Este README traz o passo a passo para publicar em outro lugar, migrar ou ativar disco persistente.
 
 ---
 
@@ -18,6 +18,7 @@ Assistente pessoal de IA com visual **ELITE** (preto, vermelho e branco), chat e
 | Área | O que faz |
 | --- | --- |
 | Chat | Conversa com o JARVIS em Markdown (títulos, listas, código, tabelas, links), com indicador de digitação, aviso de demora, botão de copiar, "Ouvir" em cada resposta e nova tentativa em caso de erro. |
+| Análise de imagens | Anexe uma imagem (PNG, JPG ou WEBP, até 5 MB) pelo clipe no chat ou cole com Ctrl+V. A imagem vai ao modelo com visão (Gemini ou provedor compatível) e a resposta analisa o conteúdo de verdade. Sem texto, o JARVIS descreve a imagem. Imagens privadas por navegador, removidas após 3 dias. |
 | Histórico | Conversas salvas por navegador (cookie assinado `jarvis_client`), com abrir, renomear (API) e excluir. |
 | Voz | Ditado por microfone (o texto vai para o campo e você revisa antes de enviar), leitura das respostas em voz alta, escolha de voz, velocidade de 0,6x a 1,6x, parar a qualquer momento e leitura automática opcional. |
 | Imagens | Geração real por provedor de imagem (Gemini/OpenAI-compatível) com fallback automático para o Pollinations gratuito; galeria, visualização, download e exclusão. Sem simulação: se nenhum provedor conseguir gerar, a interface mostra o erro específico. |
@@ -25,7 +26,7 @@ Assistente pessoal de IA com visual **ELITE** (preto, vermelho e branco), chat e
 | Limites | Limites por minuto e por dia (por navegador e globais), limite de concorrência, tamanho de entrada/saída, histórico reduzido e proteção contra abuso. |
 | Uso | Tokens **medidos** informados pelo provedor são somados; respostas sem metadados de uso são sinalizadas e não entram na soma de tokens. |
 | Suporte | Perguntas frequentes + formulário que registra o ticket e tenta enviar por SMTP (Gmail). Só informa "enviada" depois que o servidor SMTP aceita a mensagem. |
-| Acesso | Tela de login com código de acesso; em modo local (sem código) só aceita requisições diretas de `127.0.0.1`/`::1`. |
+| Acesso | **Público e livre por padrão** (`JARVIS_OPEN_ACCESS=true`): qualquer pessoa usa o site sem login. Opcionalmente, `JARVIS_ACCESS_CODE` reativa a tela de login com código; sem código e sem acesso aberto, só aceita requisições diretas de `127.0.0.1`/`::1`. |
 
 ### Como o fallback de IA funciona
 
@@ -51,9 +52,9 @@ Assistente pessoal de IA com visual **ELITE** (preto, vermelho e branco), chat e
 ```
 jarvis-ai/
 ├── app/
-│   ├── main.py              # FastAPI: rotas, autenticação, middleware, cabeçalhos, estáticos
+│   ├── main.py              # FastAPI: rotas, acesso, uploads, middleware, cabeçalhos, estáticos
 │   ├── config.py            # Configuração via .env (somente backend)
-│   ├── db.py                # SQLite: conversas, mensagens, imagens, uso, eventos, tickets
+│   ├── db.py                # SQLite: conversas, mensagens, imagens, uploads, uso, eventos, tickets
 │   ├── security.py          # Sessão assinada, cookies, limite de taxa, validações
 │   ├── schemas.py           # Validação dos corpos das requisições
 │   ├── providers/
@@ -63,8 +64,9 @@ jarvis-ai/
 │   │   ├── pollinations.py  # Imagens gratuitas sem chave (último recurso de imagem)
 │   │   └── router.py        # Prioridade, fallback, retry único, cooldowns, catálogo de modelos
 │   └── services/
-│       ├── chat.py          # Regras do chat, cotas, mensagens de erro
+│       ├── chat.py          # Regras do chat, histórico multimodal, cotas, mensagens de erro
 │       ├── images.py        # Geração, validação de bytes, armazenamento e entrega
+│       ├── uploads.py       # Upload de imagens para visão (validação e armazenamento)
 │       └── email_service.py # Envio via SMTP
 ├── static/
 │   ├── index.html           # Interface (SPA)
@@ -73,7 +75,7 @@ jarvis-ai/
 │   ├── fonts/               # Fontes locais (Syne, Manrope, JetBrains Mono)
 │   └── img/favicon.svg
 ├── tests/                   # Testes automatizados (pytest, provedores falsos, sem rede)
-├── data/                    # Criado em execução: jarvis.db + generated/ (ignorado pelo git)
+├── data/                    # Criado em execução: jarvis.db + generated/ + uploads/ (ignorado pelo git)
 ├── run.py                   # Inicialização do servidor (Uvicorn)
 ├── docker-entrypoint.py     # Ajusta o dono do volume persistente e reduz privilégios no contêiner
 ├── requirements.txt         # Dependências de execução
@@ -120,7 +122,7 @@ notepad .env
 python run.py
 ```
 
-Abra **http://127.0.0.1:8000** e entre com o valor de `JARVIS_ACCESS_CODE` definido no `.env`.
+Abra **http://127.0.0.1:8000**. Com `JARVIS_OPEN_ACCESS=true` (padrão do `.env.example`), o site abre direto, sem senha. Se você preferir exigir um código, use `JARVIS_OPEN_ACCESS=false` e preencha `JARVIS_ACCESS_CODE`.
 
 Em Linux/macOS:
 
@@ -147,9 +149,10 @@ Copie `.env.example` para `.env`. As principais variáveis:
 | Variável | Descrição |
 | --- | --- |
 | `OWNER_NAME` | Nome exibido como criador/dono (padrão `Daniel`). |
-| `JARVIS_ACCESS_CODE` | Código exigido na tela de login. **Obrigatório para acesso público.** Se vazio, o app só aceita acesso direto local (`127.0.0.1`/`::1`) sem cabeçalhos de proxy. |
+| `JARVIS_OPEN_ACCESS` | `true` (padrão do `.env.example`) libera o acesso público **sem código/senha** para qualquer pessoa. Tem prioridade sobre `JARVIS_ACCESS_CODE`. Use `false` se quiser exigir login. |
+| `JARVIS_ACCESS_CODE` | Código opcional exigido na tela de login **somente quando `JARVIS_OPEN_ACCESS=false`**. Se ambos ficarem vazios/desligados, o app só aceita acesso direto local (`127.0.0.1`/`::1`) sem cabeçalhos de proxy. |
 | `JARVIS_SECRET_KEY` | Chave usada para assinar os cookies de sessão (`jarvis_session` e `jarvis_client`). Gere com `python -c "import secrets; print(secrets.token_hex(32))"`. Sem ela, o app usa uma chave temporária e as sessões caem ao reiniciar. |
-| `JARVIS_DATA_DIR` | Pasta de dados (padrão `jarvis-ai/data`). Contém `jarvis.db` e `generated/`. |
+| `JARVIS_DATA_DIR` | Pasta de dados (padrão `jarvis-ai/data`). Contém `jarvis.db`, `generated/` e `uploads/`. |
 | `LOGIN_RATE_LIMIT_PER_10MIN` | Tentativas de login por IP a cada 10 minutos (padrão 10). |
 
 ### Provedores de IA
@@ -174,6 +177,8 @@ Copie `.env.example` para `.env`. As principais variáveis:
 
 Cada provedor compatível com OpenAI aceita `*_IMAGE_MODEL` próprio (`OPENAI_IMAGE_MODEL`, `CUSTOM_IMAGE_MODEL`, etc.) para habilitá-lo também em imagens. Provedores sem modelo de imagem configurado continuam funcionando apenas para chat.
 
+**Visão (análise de imagens):** o Gemini aceita imagens nativamente. Provedores compatíveis com OpenAI (OpenAI, OpenRouter, custom etc.) enviam a imagem como `image_url` com data URL quando `OPENAI_VISION=true` (padrão); defina `OPENAI_VISION=false` se o seu modelo compatível for somente texto. Ao analisar uma imagem, o JARVIS só usa provedores com visão (não cai para um provedor só-texto); se nenhum tiver visão, responde `503 vision_not_configured` com instrução clara.
+
 **Modelos:** o seletor de modelos da interface é montado a partir de `GET /api/models`: ele lista os modelos disponíveis na conta de cada provedor configurado (com cache) e sempre inclui o modelo padrão de cada um. Se a listagem falhar, o app usa os modelos padrão do `.env` sem quebrar.
 
 ### Limites do aplicativo (contados no servidor)
@@ -195,6 +200,8 @@ Estes números **não são cotas dos provedores** — são limites do próprio J
 | `MAX_INPUT_CHARS` | 6000 | Tamanho máximo de uma mensagem de chat. |
 | `MAX_IMAGE_PROMPT_CHARS` | 800 | Tamanho máximo da descrição de imagem. |
 | `HISTORY_MAX_MESSAGES` / `HISTORY_MAX_CHARS` | 12 / 12000 | Histórico enviado ao modelo (mensagens mais recentes). |
+| `MAX_UPLOAD_BYTES` | 5242880 (5 MB) | Tamanho máximo da imagem enviada para análise (PNG, JPG ou WEBP, validada pelos bytes reais). |
+| `MAX_UPLOAD_STORAGE_BYTES` | 268435456 (256 MB) | Orçamento total em disco para imagens enviadas; ao passar disso, os uploads mais antigos são apagados. |
 | `MAX_CONVERSATIONS_PER_USER` | 100 | Conversas mantidas por navegador (as mais antigas são removidas). |
 | `CHAT_TIMEOUT_SECONDS` / `IMAGE_TIMEOUT_SECONDS` | 45 / 120 | Tempo máximo de espera por resposta. |
 | `MAX_RETRIES_PER_CANDIDATE` | 1 | Nova tentativa automática por candidato em erro transitório (0 a 3). |
@@ -237,7 +244,7 @@ Na pasta `jarvis-ai`, com o ambiente virtual ativado:
 python -m pytest -q
 ```
 
-Os testes usam provedores falsos e cobrem: bloqueio de acesso e login, cookies, limite de tentativas, cabeçalhos de segurança, chat e histórico, fallback entre provedores, retry único em erro transitório, mensagem exata de cota esgotada, erros de conteúdo/autenticação, limites por minuto e diários, isolamento entre navegadores, imagens (sucesso, fallback, cota, bytes inválidos, download e exclusão), Pollinations (sucesso, limite gratuito 402 com `retry_after`, mapeamento de erros, fallback Gemini → Pollinations e ativação/desativação), suporte (gravado, enviado, falha de SMTP e limite) e o roteador (cooldowns, ordem de candidatos, classificação de erros, concorrência). Nenhum teste automatizado comum acessa a internet.
+Os testes usam provedores falsos e cobrem: bloqueio de acesso e login, acesso público sem senha (`JARVIS_OPEN_ACCESS`), cookies, limite de tentativas, upload e análise de imagens (validação, privacidade, visão real e provedor sem visão), cabeçalhos de segurança, chat e histórico, fallback entre provedores, retry único em erro transitório, mensagem exata de cota esgotada, erros de conteúdo/autenticação, limites por minuto e diários, isolamento entre navegadores, imagens (sucesso, fallback, cota, bytes inválidos, download e exclusão), Pollinations (sucesso, limite gratuito 402 com `retry_after`, mapeamento de erros, fallback Gemini → Pollinations e ativação/desativação), suporte (gravado, enviado, falha de SMTP e limite) e o roteador (cooldowns, ordem de candidatos, classificação de erros, concorrência). Nenhum teste automatizado comum acessa a internet.
 
 Os testes ao vivo são **opcionais** e gastam cota real do provedor configurado no `.env`:
 
@@ -247,12 +254,13 @@ $env:RUN_LIVE_TESTS = "1"; python -m pytest -q tests/test_live.py
 
 ### 6.2 Checklist manual pela interface
 
-1. **Login:** abra `http://127.0.0.1:8000`, digite um código errado (deve recusar) e depois o código do `.env`.
+1. **Acesso:** abra `http://127.0.0.1:8000`; com `JARVIS_OPEN_ACCESS=true` o site abre direto, sem pedir código. (Com `JARVIS_OPEN_ACCESS=false` e código definido, digite um código errado — deve recusar — e depois o código do `.env`.)
 2. **Chat:** envie "Olá, JARVIS!". A resposta deve aparecer em Markdown; o rodapé mostra provedor, modelo, tempo e tokens medidos (ou "uso não informado pelo provedor").
 3. **Histórico:** a conversa aparece na barra lateral; recarregue a página (continua logado e a conversa é restaurada); crie um "Novo chat"; abra e exclua conversas.
 4. **Voz:** toque em "Ouvir" em uma resposta e depois em "Parar" (ou no botão "Parar leitura" no painel). Abra as Configurações, escolha voz/velocidade e clique em "Testar voz". Toque no microfone (Chrome/Edge) e fale; o texto é transcrito para o campo — revise e envie.
 5. **Configurações:** confira modelo selecionado, uso do dia, saúde dos provedores e "Sair".
 6. **Imagens:** descreva uma cena e clique em "Gerar imagem". Se o provedor tiver cota, a imagem aparece, fica na galeria e pode ser baixada/excluída. Sem cota, deve aparecer um erro específico de imagem (não uma imagem falsa).
+6.1. **Análise de imagem:** no chat, clique no clipe (ou cole uma imagem com Ctrl+V), escolha um PNG/JPG/WEBP de até 5 MB, escreva "O que aparece nesta imagem?" (ou deixe em branco) e envie. A imagem aparece no balão do usuário e a resposta deve descrever o conteúdo real da imagem; a mensagem seguinte mantém a imagem no contexto.
 7. **Suporte:** abra o FAQ e envie o formulário. Sem SMTP, deve dizer que o ticket foi registrado com protocolo, mas que o e-mail não foi encaminhado. Com SMTP configurado, o texto só pode dizer "enviada" após aceite real do servidor.
 8. **Celular:** reduza a janela ou abra no celular; o menu vira gaveta e o layout se adapta sem rolagem horizontal.
 
@@ -289,6 +297,16 @@ O chat do Gemini funciona, mas os modelos de imagem do Google (`gemini-3.1-flash
 ### Onde ficam as imagens
 
 Imagens geradas ficam em `data/generated/` (ignorado pelo git) e só podem ser vistas/excluídas pelo mesmo navegador que as criou. O uso de imagens (quantidade, provedor, modelo, tempo) entra no painel de uso; tokens só são somados quando o provedor os informa (o Pollinations não informa).
+
+### Análise de imagens no chat (visão real)
+
+A análise é **real**, não simulada: a imagem enviada é decodificada, validada pelos bytes mágicos (PNG, JPG ou WEBP, até 5 MB), salva em `data/uploads/` e enviada ao modelo de visão como parte da conversa (Gemini via `Part.from_bytes`; provedores compatíveis via `image_url` com data URL).
+
+- No chat, use o clipe (ou Ctrl+V) para anexar; escreva a pergunta ou deixe em branco para o JARVIS descrever a imagem.
+- A imagem fica **privada do navegador** que a enviou (cookie `jarvis_client`); outro navegador recebe 404 mesmo sabendo o ID.
+- O histórico reenvia no máximo as **2 imagens mais recentes** da conversa para controlar custo; as mais antigas continuam visíveis no histórico, mas viram só texto para o modelo.
+- Apenas provedores com visão são tentados quando há imagem; se nenhum estiver configurado, o erro é `503 vision_not_configured`.
+- Uploads com mais de 3 dias são removidos automaticamente (registro + arquivo), assim como os mais antigos quando o total passa de `MAX_UPLOAD_STORAGE_BYTES` (256 MB); o diretório é apagado em reinícios/deploys do plano gratuito. O limite de upload é 20 envios por minuto por navegador.
 
 ---
 
@@ -332,21 +350,22 @@ Comportamento do endpoint `POST /api/support`:
 
 ## 10. Segurança e privacidade
 
-- **Código de acesso:** com `JARVIS_ACCESS_CODE` definido, todas as rotas `/api/*` (exceto `/api/health` e `/api/auth/*`) exigem um cookie de sessão `jarvis_session` assinado (HMAC-SHA256), `HttpOnly`, `SameSite=Lax` e `Secure` quando a requisição é HTTPS (direta ou via proxy). A sessão dura 14 dias; "Sair" a apaga.
-- **Modo local:** sem `JARVIS_ACCESS_CODE`, apenas requisições diretas de loopback (`127.0.0.1`/`::1`) sem cabeçalhos de proxy são autenticadas. Qualquer acesso remoto recebe a orientação para configurar o código — **nunca publique sem `JARVIS_ACCESS_CODE`.**
+- **Acesso público:** com `JARVIS_OPEN_ACCESS=true` (padrão do `.env.example` e do `render.yaml`), o site é aberto para qualquer pessoa, sem senha; o login é recusado com `400 access_not_required` e "Sair" não bloqueia o acesso. O acesso continua protegido pelos limites por minuto/dia por navegador e pelo limite diário global do servidor.
+- **Código de acesso (opcional):** com `JARVIS_OPEN_ACCESS=false` e `JARVIS_ACCESS_CODE` definido, todas as rotas `/api/*` (exceto `/api/health` e `/api/auth/*`) exigem um cookie de sessão `jarvis_session` assinado (HMAC-SHA256), `HttpOnly`, `SameSite=Lax` e `Secure` quando a requisição é HTTPS (direta ou via proxy). A sessão dura 14 dias; "Sair" a apaga.
+- **Modo local:** com acesso aberto desligado e sem `JARVIS_ACCESS_CODE`, apenas requisições diretas de loopback (`127.0.0.1`/`::1`) sem cabeçalhos de proxy são autenticadas. Qualquer acesso remoto recebe a orientação para configurar o código ou `JARVIS_OPEN_ACCESS=true`.
 - **Limite de login:** tentativas por IP limitadas (`LOGIN_RATE_LIMIT_PER_10MIN`), com resposta `429` e `Retry-After`.
-- **Isolamento por navegador:** cada navegador recebe um cookie `jarvis_client` assinado; conversas, imagens e cotas diárias são isoladas por ele. Conhecer o ID de uma conversa ou imagem de outro navegador não permite acessá-la.
-- **Validação:** todos os corpos passam por Pydantic com limites de tamanho e padrões; o corpo bruto é limitado a 64 KB (HTTP 413 acima disso); mensagens e prompts são normalizados.
+- **Isolamento por navegador:** cada navegador recebe um cookie `jarvis_client` assinado; conversas, imagens geradas, imagens enviadas para análise e cotas diárias são isolados por ele. Conhecer o ID de uma conversa, imagem ou upload de outro navegador não permite acessá-lo.
+- **Validação:** todos os corpos passam por Pydantic com limites de tamanho e padrões; o corpo bruto é limitado a 64 KB (HTTP 413 acima disso), exceto `POST /api/uploads`, que aceita até o necessário para uma imagem de até 5 MB em base64 (~6,7 MB). Imagens enviadas são validadas pelos bytes reais (PNG/JPG/WEBP); mensagens e prompts são normalizados.
 - **Cabeçalhos:** `Content-Security-Policy` restritiva (sem scripts/estilos inline), `X-Content-Type-Options`, `X-Frame-Options: DENY`, `Referrer-Policy`, `Permissions-Policy`, `Cross-Origin-Opener-Policy`; respostas de API com `Cache-Control: no-store`.
 - **Sem vazamento de segredos:** chaves ficam só no `.env` do backend; o frontend não as recebe; erros de provedores são sanitizados antes de aparecer na interface, no painel de status ou nos logs (chaves, tokens e cabeçalhos conhecidos são redigidos).
-- **Arquivos gerados:** o nome vem de um UUID e o tipo é detectado pelos bytes reais (PNG/JPEG/WebP); o download usa apenas o nome de arquivo interno, sem caminhos fornecidos pelo usuário.
+- **Arquivos gerados e uploads:** o nome vem de um UUID e o tipo é detectado pelos bytes reais (PNG/JPEG/WebP); o download usa apenas o nome de arquivo interno, sem caminhos fornecidos pelo usuário. Uploads de análise são privados por navegador e removidos após 3 dias.
 - **Documentação interativa desativada:** `/docs`, `/redoc` e `/openapi.json` retornam 404.
-- **Dados:** tudo fica em `data/jarvis.db` e `data/generated/` no servidor; não há telemetria externa além das chamadas aos provedores de IA, ao SMTP configurado e, quando nenhum outro provedor de imagem consegue gerar, ao Pollinations (`image.pollinations.ai`), que recebe apenas a descrição da imagem.
+- **Dados:** tudo fica em `data/jarvis.db`, `data/generated/` e `data/uploads/` no servidor; não há telemetria externa além das chamadas aos provedores de IA (incluindo as imagens anexadas enviadas ao provedor com visão), ao SMTP configurado e, quando nenhum outro provedor de imagem consegue gerar, ao Pollinations (`image.pollinations.ai`), que recebe apenas a descrição da imagem.
 
-### Antes de publicar (obrigatório)
+### Antes de publicar (recomendado)
 
-1. Defina `JARVIS_ACCESS_CODE` forte (frase longa ou senha aleatória) e `JARVIS_SECRET_KEY` aleatória de 64 caracteres hex.
-2. Sirva por **HTTPS** (proxy reverso ou plataforma) para proteger código, cookies e microfone.
+1. Defina `JARVIS_SECRET_KEY` aleatória de 64 caracteres hex. Para acesso por código, use `JARVIS_OPEN_ACCESS=false` com `JARVIS_ACCESS_CODE` forte (frase longa ou senha aleatória); para acesso público livre, use `JARVIS_OPEN_ACCESS=true`.
+2. Sirva por **HTTPS** (proxy reverso ou plataforma) para proteger cookies e microfone.
 3. Atrás de proxy reverso, rode com `PROXY_HEADERS=1` e `FORWARDED_ALLOW_IPS` apontando para o IP do proxy (ex.: `127.0.0.1`), para que IP real e HTTPS sejam reconhecidos corretamente.
 4. Não versione o `.env`; em plataformas, cadastre as variáveis no painel de segredos.
 5. Use **um único worker/processo** (o padrão do `run.py`): os limitadores por minuto e o SQLite são locais ao processo.
@@ -383,13 +402,13 @@ O projeto inclui um **Blueprint** (`render.yaml`) que já configura o serviço D
 
 1. Envie o projeto para um repositório **privado** no GitHub (o `.gitignore` já protege `.env` e `data/`).
 2. No Render, clique em **New → Blueprint Instance**, conecte o repositório e aplique o blueprint.
-3. Quando o Render pedir os valores das variáveis marcadas com `sync: false`, informe:
-   - `JARVIS_ACCESS_CODE`: seu código de acesso (o mesmo do `.env` ou um novo);
+3. O blueprint já define `JARVIS_OPEN_ACCESS=true` (acesso público sem senha). Quando o Render pedir os valores das variáveis marcadas com `sync: false`, informe:
    - `GEMINI_API_KEY`: sua chave do Google AI Studio.
    - `JARVIS_SECRET_KEY` é gerado automaticamente pelo Render; não precisa preencher.
+   - (Opcional) para exigir código de acesso, defina `JARVIS_OPEN_ACCESS=false` e `JARVIS_ACCESS_CODE` com um código forte.
 4. **Limitações do plano gratuito:** o Render "dorme" o serviço após cerca de 15 minutos sem acessos (o primeiro acesso depois disso demora ~30–60 s para acordar) e o sistema de arquivos é efêmero: conversas e imagens podem se perder em reinícios ou deploys (as sessões continuam válidas porque `JARVIS_SECRET_KEY` é fixa). Para manter os dados entre reinícios, use o plano pago (`plan: starter`) e descomente o bloco `disk` (disco de 1 GB em `/app/data`) no `render.yaml`; o `docker-entrypoint.py` ajusta o dono desse disco para o usuário `jarvis` antes de iniciar o app.
 5. Não defina `PORT` manualmente: a plataforma injeta a porta e o `run.py` a lê. Não use mais de uma instância/worker: o SQLite e os limitadores são locais ao processo.
-6. Depois do deploy, acesse o endereço `https://<nome>.onrender.com`, entre com o código de acesso e faça o checklist pós-publicação abaixo.
+6. Depois do deploy, acesse o endereço `https://<nome>.onrender.com` (abre direto, sem senha, com `JARVIS_OPEN_ACCESS=true`) e faça o checklist pós-publicação abaixo.
 
 > Alternativa sem Blueprint: crie um **Web Service** manualmente com **Runtime: Docker**, **Health Check Path: `/api/health`** e cadastre as variáveis do `.env` mais `HOST=0.0.0.0`, `PROXY_HEADERS=1`, `FORWARDED_ALLOW_IPS=*`, `JARVIS_DATA_DIR=/app/data` e `JARVIS_SECRET_KEY` fixa. Para dados persistentes, adicione um **Persistent Disk** em `/app/data` (plano pago).
 
@@ -398,7 +417,7 @@ O projeto inclui um **Blueprint** (`render.yaml`) que já configura o serviço D
 1. Crie um projeto a partir do repositório; o Railway detecta o `Dockerfile` automaticamente (ou configure o comando de start `python run.py`).
 2. Cadastre as variáveis do `.env` nas configurações do serviço; `HOST=0.0.0.0` e `PROXY_HEADERS=1`. O Railway injeta `PORT`.
 3. Anexe um **Volume** montado em `/app/data` para persistir banco e imagens (sem volume, os dados somem a cada deploy).
-4. Gere o domínio público e acesse com o código de acesso.
+4. Gere o domínio público e acesse (com `JARVIS_OPEN_ACCESS=true` não é pedido código; com `false`, use o código definido).
 
 ### Opção D — VPS Linux (Ubuntu/Debian) com Nginx + HTTPS
 
@@ -408,7 +427,7 @@ sudo useradd --system --create-home --shell /usr/sbin/nologin jarvis
 sudo mkdir -p /opt/jarvis-ai && sudo chown jarvis:jarvis /opt/jarvis-ai
 # envie a pasta jarvis-ai (sem .env, .venv e data) para /opt/jarvis-ai
 sudo -u jarvis bash -c 'cd /opt/jarvis-ai && python3 -m venv .venv && .venv/bin/pip install -r requirements.txt && cp .env.example .env'
-sudo -u jarvis nano /opt/jarvis-ai/.env   # preencha as chaves, o código de acesso e o SMTP
+sudo -u jarvis nano /opt/jarvis-ai/.env   # preencha as chaves, o acesso (aberto ou por código) e o SMTP
 ```
 
 O `.env` não precisa de `HOST`/`PORT`: o systemd define `HOST=127.0.0.1` e `PORT=8000` (veja abaixo). Rode o app atrás do Nginx com um serviço systemd (`/etc/systemd/system/jarvis-ai.service`):
@@ -488,7 +507,9 @@ sudo certbot --nginx -d seu-dominio.com
 | Sintoma | Causa provável | Solução |
 | --- | --- | --- |
 | `401 unauthorized` em todas as rotas | Sem login ou cookie de sessão inválido/expirado. | Faça login novamente. Se reiniciou o servidor sem `JARVIS_SECRET_KEY`, as sessões antigas caem: defina uma chave fixa. |
-| `503 access_not_configured` no navegador | `JARVIS_ACCESS_CODE` vazio e acesso não é local direto (ou há cabeçalho de proxy). | Defina `JARVIS_ACCESS_CODE` no `.env` (obrigatório para publicar) e reinicie. |
+| `503 access_not_configured` no navegador | `JARVIS_OPEN_ACCESS` desligado, `JARVIS_ACCESS_CODE` vazio e acesso não é local direto (ou há cabeçalho de proxy). | Defina `JARVIS_OPEN_ACCESS=true` (acesso público) ou `JARVIS_ACCESS_CODE` no `.env`/painel e reinicie. |
+| `503 vision_not_configured` ao analisar imagem | Nenhum provedor configurado aceita imagens (ex.: só há provedor texto ou `OPENAI_VISION=false`). | Configure `GEMINI_API_KEY` ou um provedor compatível com visão (`OPENAI_VISION=true`); o texto puro continua funcionando. |
+| Upload de imagem recusado (`413`/`422`) | Arquivo maior que 5 MB, formato fora de PNG/JPG/WEBP ou base64 inválido. | Reduza a imagem (até 5 MB) e envie em PNG, JPG ou WEBP. |
 | `429 too_many_attempts` no login | Muitas tentativas erradas por IP. | Aguarde o tempo indicado em `Retry-After` (até 10 minutos) ou reinicie o servidor localmente. |
 | Chat retorna `429 quota_exhausted` com a mensagem longa de cotas | Todos os provedores configurados estão sem cota ou em espera. | Aguarde a renovação ou configure outro provedor com cota (`OPENAI_API_KEY`, `GROQ_API_KEY`, etc.) e reinicie. |
 | `503 ai_not_configured` no chat | Nenhum provedor de chat configurado (chave ausente ou provedor só de imagem). | Preencha `GEMINI_API_KEY` (ou outro) no `.env` e reinicie. |
@@ -524,7 +545,9 @@ Todas as respostas de erro seguem `{"error": {"code": "...", "message": "...", "
 | `POST /api/auth/logout` | Público | Apaga a sessão. |
 | `GET /api/status` | Sessão | Provedores, serviços, limites, uso medido do dia. |
 | `GET /api/models` | Sessão | Modelos de chat e imagem disponíveis por provedor. |
-| `POST /api/chat` | Sessão | `{"message", "conversation_id"?, "provider"?, "model"?}`. |
+| `POST /api/chat` | Sessão | `{"message", "conversation_id"?, "provider"?, "model"?, "image_id"?}`. |
+| `POST /api/uploads` | Sessão | `{"image_base64": "data:image/png;base64,..." ou base64 puro, "file_name"?}` → `{"upload": {"id", "file_name", "mime", "size_bytes", "url"}}` (PNG/JPG/WEBP até 5 MB). |
+| `GET /api/uploads/{id}/file` | Sessão | Entrega a imagem enviada (somente para o mesmo navegador que a enviou). |
 | `GET /api/conversations` | Sessão | Lista conversas do navegador. |
 | `GET/PATCH/DELETE /api/conversations/{id}` | Sessão | Detalhe, renomear (`{"title"}`), excluir. |
 | `POST /api/images` | Sessão | `{"prompt"}` → gera imagem real. |
@@ -544,6 +567,7 @@ A documentação interativa (`/docs`, `/openapi.json`) fica desativada de propó
 - **Dados por navegador:** o histórico fica vinculado ao cookie `jarvis_client`; limpar cookies ou trocar de navegador/dispositivo equivale a um novo usuário (sem login nominal de conta).
 - **Imagens dependem do provedor:** a chave gratuita do Gemini usada no desenvolvimento não tem cota para modelos de imagem; o app então usa o Pollinations gratuito, com limite de 1 imagem a cada 45 s por rede, até 768x768 e possível marca d'água. Geração sem essas restrições exige habilitar cota no Gemini ou configurar outro provedor de imagem.
 - **Voz depende do navegador:** qualidade, vozes e disponibilidade de reconhecimento variam entre Chrome, Edge, Safari e Firefox/dispositivo.
+- **Análise de imagens depende de provedor com visão:** usa o modelo de chat configurado (Gemini ou compatível com visão). A qualidade segue o modelo; no plano gratuito do Gemini, a cota de visão é a mesma do chat. Imagens enviadas ficam no disco efêmero do Render e são apagadas em reinícios/deploys e após 3 dias; o histórico reenvia só as 2 imagens mais recentes.
 - **Sem busca na internet:** o modelo responde apenas com o conhecimento dele e o histórico da conversa.
 - **E-mail depende do SMTP:** sem configuração válida, os tickets ficam só no banco local.
 

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
+from typing import Any
 
 TASK_CHAT = "chat"
 TASK_IMAGE = "image"
@@ -75,6 +76,8 @@ class BaseProvider:
     display_name: str = "Base"
     supports_chat: bool = True
     supports_image: bool = False
+    # Verdadeiro apenas em provedores cujo modelo de chat aceita imagens (visão).
+    supports_vision: bool = False
 
     def __init__(self, *, chat_model: str = "", image_model: str = ""):
         self.chat_model = (chat_model or "").strip()
@@ -103,7 +106,9 @@ class BaseProvider:
         return False
 
     # Interface
-    def chat(self, messages: list[dict[str, str]], system: str, max_output_tokens: int,
+    # Cada mensagem é {"role": "user"|"assistant", "content": str, "images": [{"mime": str, "data": bytes}]}
+    # ("images" é opcional e só vem em mensagens do usuário com imagem anexada).
+    def chat(self, messages: list[dict[str, Any]], system: str, max_output_tokens: int,
              model: str | None = None) -> ChatResult:
         raise ProviderError(ERR_CONFIG, "Este provedor não oferece conversa por texto.")
 

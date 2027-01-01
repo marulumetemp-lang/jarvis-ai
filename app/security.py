@@ -112,10 +112,13 @@ def is_direct_local_request(request: Request) -> bool:
 
 def access_state(request: Request) -> dict[str, Any]:
     settings = request.app.state.settings
+    if settings.open_access:
+        # Acesso público livre: qualquer visitante entra sem código de acesso.
+        return {"required": False, "authenticated": True, "local_mode": False, "open_access": True}
     if not settings.access_code:
-        return {"required": False, "authenticated": is_direct_local_request(request), "local_mode": True}
+        return {"required": False, "authenticated": is_direct_local_request(request), "local_mode": True, "open_access": False}
     token = request.cookies.get(SESSION_COOKIE)
-    return {"required": True, "authenticated": session_is_valid(token, settings.secret_key), "local_mode": False}
+    return {"required": True, "authenticated": session_is_valid(token, settings.secret_key), "local_mode": False, "open_access": False}
 
 
 def require_access(request: Request) -> None:
@@ -125,7 +128,8 @@ def require_access(request: Request) -> None:
     if not state["required"]:
         raise AppError(
             503, "access_not_configured",
-            "O acesso público ainda não foi liberado. O proprietário precisa definir JARVIS_ACCESS_CODE no servidor.",
+            "O acesso público ainda não foi liberado. O proprietário precisa definir JARVIS_ACCESS_CODE "
+            "ou JARVIS_OPEN_ACCESS=true no servidor.",
         )
     raise AppError(401, "unauthorized", "Acesso restrito. Informe o código de acesso para continuar.")
 

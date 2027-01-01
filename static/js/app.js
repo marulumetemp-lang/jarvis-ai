@@ -23,7 +23,10 @@
     max_input_chars: 6000, max_image_prompt_chars: 800, rate_limit_per_minute: 12,
     daily_requests_per_user: 120, daily_requests_global: 600, daily_image_requests_per_user: 15,
     daily_image_requests_global: 60, image_rate_limit_per_minute: 6, daily_support_per_hour: 3,
+    max_upload_bytes: 5 * 1024 * 1024,
   };
+  const ACCEPTED_IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/webp'];
+  const DEFAULT_VISION_PROMPT = 'Analise a imagem e descreva o que você vê.';
 
   const store = {
     get(key, fallback = null) {
@@ -34,7 +37,7 @@
   };
 
   const state = {
-    auth: { required: false, authenticated: false, local_mode: false },
+    auth: { required: false, authenticated: false, local_mode: false, open_access: false },
     entered: false,
     status: null,
     models: { chat: [], image: [], primary: null },
@@ -44,6 +47,12 @@
     conversations: [],
     sending: false,
     failedText: null,
+    upload: null,
+    uploading: false,
+    uploadPreviewUrl: null,
+    pendingUploadName: '',
+    pendingUploadSize: 0,
+    typingBase: 'JARVIS está pensando…',
     generatingImage: false,
     images: [],
     lastImage: null,
@@ -443,7 +452,10 @@
     setButtonLoading(btn, label, true, 'Verificando…');
     try {
       const res = await api('/api/auth/login', { method: 'POST', body: { code }, timeout: 20000 });
-      state.auth = { required: !!res.required, authenticated: true, local_mode: !!res.local_mode };
+      state.auth = {
+        required: !!res.required, authenticated: true,
+        local_mode: !!res.local_mode, open_access: !!res.open_access,
+      };
       input.value = '';
       await enterApp(true);
     } catch (err) {
@@ -486,6 +498,8 @@
     state.messages = [];
     state.conversationId = null;
     state.lastImage = null;
+    state.failedText = null;
+    clearUpload();
     closeSettings();
     renderConversations();
     renderGallery();
@@ -513,7 +527,12 @@
     try {
       const data = await api('/api/status', { timeout: 20000 });
       state.status = data;
-      if (data.access) state.auth = { required: !!data.access.required, authenticated: !!data.access.authenticated, local_mode: !!data.access.local_mode };
+      if (data.access) {
+        state.auth = {
+          required: !!data.access.required, authenticated: !!data.access.authenticated,
+          local_mode: !!data.access.local_mode, open_access: !!data.access.open_access,
+        };
+      }
       renderServiceUI();
       renderSettingsDynamic();
     } finally {
@@ -923,9 +942,28 @@
     const body = make('div', 'msg-body');
     const bubble = make('div', 'bubble');
     if (isUser) {
-      bubble.classList.add('bubble-user');
-      bubble.textContent = msg.content || '';
-      body.appendChild(bubble);
+      if (msg.image && msg.image.url) {
+        const figure = make('figure', 'bubble-image');
+        const link = document.createElement('a');
+        link.href = msg.image.url;
+        link.target = '_blank';
+        link.rel = 'noopener noreferrer';
+        link.title = 'Abrir imagem em tamanho real';
+        const img = document.createElement('img');
+        img.src = msg.image.url;
+        img.alt = 'Imagem enviada para análise';
+        img.loading = 'lazy';
+        img.decoding = 'async';
+        img.addEventListener('error', () => figure.remove());
+        link.appendChild(img);
+        figure.appendChild(link);
+        body.appendChild(figure);
+      }
+      if (msg.content) {
+        bubble.classList.add('bubble-user');
+        bubble.textContent = msg.content;
+        body.appendChild(bubble);
+      }
       if (msg.created_at_iso) wrap.title = formatDateTime(msg.created_at_iso);
     } else {
       bubble.classList.add('md');
@@ -964,18 +1002,19 @@
     return wrap;
   }
 
-  function showTyping() {
+  function showTyping(baseText = 'JARVIS está pensando…') {
     const typing = $('#typing');
     const text = $('#typingText');
     if (!typing) return;
     typing.hidden = false;
-    if (text) text.textContent = 'JARVIS está pensando…';
+    state.typingBase = baseText;
+    if (text) text.textContent = baseText;
     scrollChat(true);
     if (state.typingTimer) window.clearInterval(state.typingTimer);
     if (state.typingSlowTimer) window.clearTimeout(state.typingSlowTimer);
     const started = Date.now();
     state.typingTimer = window.setInterval(() => {
-      if (text) text.textContent = 'JARVIS está pensando… ' + Math.round((Date.now() - started) / 1000) + 's';
+      if (text) text.textContent = state.typingBase + ' ' + Math.round((Date.now() - started) / 1000) + 's';
     }, 1000);
     state.typingSlowTimer = window.setTimeout(() => {
       if (text && !typing.hidden) text.textContent = 'Ainda processando. Modelos mais lentos ou fallback podem levar até 1 minuto.';
@@ -1052,6 +1091,124 @@
       btn.setAttribute('aria-busy', sending ? 'true' : 'false');
     }
     if (label) label.textContent = sending ? 'Enviando…' : 'Enviar';
+    const attachBtn = $('#attachBtn');
+    if (attachBtn) attachBtn.disabled = sending || state.uploading;
+    const attachRemove = $('#attachRemove');
+    if (attachRemove) attachRemove.disabled = !!state.uploading;
+  }
+
+  // ------------------------------------------------------------------ Anexo de imagem (visão)
+  function maxUploadBytes() {
+    return Number(limits().max_upload_bytes) || (5 * 1024 * 1024);
+  }
+
+  function revokeUploadPreview() {
+    if (state.uploadPreviewUrl) {
+      try { URL.revokeObjectURL(state.uploadPreviewUrl); } catch (_) { /* ignorar */ }
+      state.uploadPreviewUrl = null;
+    }
+  }
+
+  function renderAttachPreview() {
+    const box = $('#attachPreview');
+    const thumb = $('#attachThumb');
+    const nameEl = $('#attachName');
+    const metaEl = $('#attachMeta');
+    const loading = $('#attachLoading');
+    const attachBtn = $('#attachBtn');
+    if (attachBtn) attachBtn.disabled = !!(state.uploading || state.sending);
+    const removeBtn = $('#attachRemove');
+    if (removeBtn) removeBtn.disabled = !!state.uploading;
+    if (!box) return;
+    if (!state.uploading && !state.upload) {
+      box.hidden = true;
+      if (thumb) thumb.removeAttribute('src');
+      return;
+    }
+    box.hidden = false;
+    box.classList.toggle('is-uploading', !!state.uploading);
+    if (thumb) {
+      const src = state.uploadPreviewUrl || (state.upload && state.upload.url) || '';
+      if (src) thumb.src = src; else thumb.removeAttribute('src');
+    }
+    if (loading) loading.hidden = !state.uploading;
+    const fileName = (state.upload && state.upload.file_name) || state.pendingUploadName || 'Imagem';
+    const size = (state.upload && state.upload.size_bytes) || state.pendingUploadSize || 0;
+    if (nameEl) nameEl.textContent = fileName;
+    if (metaEl) {
+      if (state.uploading) {
+        metaEl.textContent = 'Enviando imagem' + (size ? ' · ' + formatBytes(size) : '') + '…';
+      } else {
+        metaEl.textContent = (size ? formatBytes(size) + ' · ' : '') + 'Pronta para enviar';
+      }
+    }
+  }
+
+  function clearUpload() {
+    revokeUploadPreview();
+    state.upload = null;
+    state.uploading = false;
+    state.pendingUploadName = '';
+    state.pendingUploadSize = 0;
+    const input = $('#imageFile');
+    if (input) input.value = '';
+    renderAttachPreview();
+  }
+
+  function readFileAsDataUrl(file) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result || ''));
+      reader.onerror = () => reject(new Error('Não foi possível ler o arquivo selecionado.'));
+      reader.readAsDataURL(file);
+    });
+  }
+
+  async function handleImageFile(file) {
+    if (!file) return;
+    if (state.sending) {
+      toast('Aguarde a resposta atual terminar para anexar outra imagem.', 'err');
+      return;
+    }
+    if (state.uploading) {
+      toast('Aguarde o envio da imagem atual terminar.', 'err');
+      return;
+    }
+    const type = String(file.type || '').toLowerCase();
+    if (!ACCEPTED_IMAGE_TYPES.includes(type)) {
+      showChatAlert('Formato não suportado. Anexe uma imagem PNG, JPG ou WEBP.');
+      return;
+    }
+    if (file.size > maxUploadBytes()) {
+      showChatAlert('A imagem tem ' + formatBytes(file.size) + ' e excede o limite de ' + formatBytes(maxUploadBytes()) + '. Escolha uma imagem menor.');
+      return;
+    }
+    clearChatAlerts();
+    clearUpload();
+    state.uploading = true;
+    state.pendingUploadName = file.name || 'imagem';
+    state.pendingUploadSize = file.size;
+    try { state.uploadPreviewUrl = URL.createObjectURL(file); } catch (_) { state.uploadPreviewUrl = null; }
+    renderAttachPreview();
+    try {
+      const dataUrl = await readFileAsDataUrl(file);
+      const res = await api('/api/uploads', {
+        method: 'POST', body: { image_base64: dataUrl, file_name: file.name || 'imagem' }, timeout: 60000,
+      });
+      const upload = res && res.upload;
+      if (!upload || !upload.id) throw new Error('O servidor não confirmou o envio da imagem.');
+      state.upload = upload;
+      state.pendingUploadName = '';
+      state.pendingUploadSize = 0;
+      state.uploading = false;
+      renderAttachPreview();
+      const input = $('#chatInput');
+      if (input) input.focus();
+    } catch (err) {
+      clearUpload();
+      if (err && err.status === 401) return;
+      showChatAlert(friendlyError(err));
+    }
   }
 
   function newChat(focus = true) {
@@ -1061,6 +1218,7 @@
     state.conversationId = null;
     state.messages = [];
     state.failedText = null;
+    if (!state.sending) clearUpload();
     store.remove(STORE.conv);
     if (!state.sending) hideTyping();
     renderMessages();
@@ -1135,6 +1293,7 @@
       stopSpeaking();
       clearChatAlerts();
       state.failedText = null;
+      clearUpload();
       state.conversationId = data.conversation.id;
       state.messages = data.messages || [];
       store.set(STORE.conv, state.conversationId);
@@ -1174,8 +1333,14 @@
   }
 
   async function sendMessage(rawText, opts = {}) {
-    const text = (rawText || '').trim();
+    const typed = (rawText || '').trim();
+    const upload = opts.useUpload === false ? null : state.upload;
+    const text = typed || (upload ? DEFAULT_VISION_PROMPT : '');
     if (!text || state.sending) return;
+    if (state.uploading) {
+      showChatAlert('Aguarde o envio da imagem terminar antes de enviar a mensagem.');
+      return;
+    }
     const lim = limits();
     if (text.length > lim.max_input_chars) {
       showChatAlert('A mensagem excede o limite de ' + formatNumber(lim.max_input_chars) + ' caracteres. Reduza o texto e tente novamente.');
@@ -1191,16 +1356,20 @@
     setSendingUI(true);
 
     if (appendUser) {
-      const userMsg = { id: 'temp-' + Date.now(), role: 'user', content: text };
+      const userMsg = {
+        id: 'temp-' + Date.now(), role: 'user', content: text,
+        image: upload ? { id: upload.id, url: upload.url, file_name: upload.file_name } : null,
+      };
       state.messages.push(userMsg);
       appendMessageNode(userMsg);
       const input = $('#chatInput');
       if (input) { input.value = ''; autoGrow(); updateCharCount(); }
     }
-    showTyping();
+    showTyping(upload ? 'JARVIS está analisando a imagem…' : 'JARVIS está pensando…');
 
     try {
       const payload = { message: text, conversation_id: state.conversationId || null };
+      if (upload) payload.image_id = upload.id;
       if (state.selectedModel) {
         payload.provider = state.selectedModel.provider;
         payload.model = state.selectedModel.model;
@@ -1208,9 +1377,13 @@
       const res = await api('/api/chat', { method: 'POST', body: payload, timeout: 180000 });
       hideTyping();
       if (seq !== (state.requestSeq || 0)) { loadConversations().catch(() => {}); return; }
-      // reconcilia o id da mensagem do usuário
+      // reconcilia o id (e a imagem) da mensagem do usuário
       const lastUser = [...state.messages].reverse().find((m) => m.role === 'user');
-      if (lastUser && res.user_message && res.user_message.id) lastUser.id = res.user_message.id;
+      if (lastUser && res.user_message) {
+        if (res.user_message.id) lastUser.id = res.user_message.id;
+        if (res.user_message.image) lastUser.image = res.user_message.image;
+      }
+      if (upload && state.upload && state.upload.id === upload.id) clearUpload();
       if (res.conversation) {
         state.conversationId = res.conversation.id;
         store.set(STORE.conv, state.conversationId);
@@ -1237,6 +1410,10 @@
         state.conversationId = null;
         store.remove(STORE.conv);
       }
+      if (err && err.code === 'upload_not_found') {
+        // a imagem anexada expirou ou não existe mais: remova o anexo antes de tentar de novo
+        if (upload && state.upload && state.upload.id === upload.id) clearUpload();
+      }
       showChatError(friendlyError(err));
       loadConversations().catch(() => {});
       loadStatus().catch(() => {});
@@ -1255,8 +1432,12 @@
     const input = $('#chatInput');
     if (!input) return;
     const text = input.value;
-    if (!text.trim()) {
-      showChatAlert('Digite uma mensagem para o JARVIS.');
+    if (state.uploading) {
+      showChatAlert('Aguarde o envio da imagem terminar antes de enviar a mensagem.');
+      return;
+    }
+    if (!text.trim() && !state.upload) {
+      showChatAlert('Digite uma mensagem ou anexe uma imagem para o JARVIS analisar.');
       input.focus();
       return;
     }
@@ -1932,6 +2113,42 @@
         }
       });
     }
+    if (chatInput) {
+      chatInput.addEventListener('paste', (evt) => {
+        const items = (evt.clipboardData && evt.clipboardData.items) || [];
+        for (const item of items) {
+          if (item.kind === 'file' && String(item.type || '').toLowerCase().startsWith('image/')) {
+            const file = item.getAsFile();
+            if (file) { evt.preventDefault(); handleImageFile(file); }
+            break;
+          }
+        }
+      });
+    }
+    const attachBtn = $('#attachBtn');
+    const imageFile = $('#imageFile');
+    if (attachBtn && imageFile) {
+      attachBtn.addEventListener('click', () => {
+        if (state.sending || state.uploading) return;
+        imageFile.click();
+      });
+    }
+    if (imageFile) {
+      imageFile.addEventListener('change', () => {
+        const file = imageFile.files && imageFile.files[0];
+        imageFile.value = '';
+        if (file) handleImageFile(file);
+      });
+    }
+    const attachRemove = $('#attachRemove');
+    if (attachRemove) {
+      attachRemove.addEventListener('click', () => {
+        if (state.uploading) return;
+        clearUpload();
+        const input = $('#chatInput');
+        if (input) input.focus();
+      });
+    }
     const micBtn = $('#micBtn');
     if (micBtn) micBtn.addEventListener('click', toggleListening);
     const stopSpeakBtn = $('#stopSpeakBtn');
@@ -2102,7 +2319,10 @@
     updateImageCounter();
     try {
       const auth = await api('/api/auth/status', { timeout: 15000 });
-      state.auth = { required: !!auth.required, authenticated: !!auth.authenticated, local_mode: !!auth.local_mode };
+      state.auth = {
+        required: !!auth.required, authenticated: !!auth.authenticated,
+        local_mode: !!auth.local_mode, open_access: !!auth.open_access,
+      };
       if (auth.required && !auth.authenticated) {
         showGate();
         return;
@@ -2111,7 +2331,7 @@
         showGate({
           locked: true,
           title: 'Acesso público ainda não liberado',
-          text: auth.message || 'O proprietário precisa definir JARVIS_ACCESS_CODE no servidor para liberar o acesso externo.',
+          text: auth.message || 'O proprietário precisa definir JARVIS_ACCESS_CODE ou JARVIS_OPEN_ACCESS=true no servidor para liberar o acesso externo.',
         });
         return;
       }

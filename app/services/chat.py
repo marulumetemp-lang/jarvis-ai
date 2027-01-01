@@ -9,6 +9,10 @@ from ..config import Settings, utc_day_start
 from ..db import Database
 from ..providers.router import Attempt, ModelRouter, Outcome, RouterError
 from ..security import AppError, InFlightGuard, SlidingWindowLimiter
+from .uploads import resolve_upload_path, upload_message_image
+
+# Quantas imagens mais recentes do histórico são reenviadas ao provedor (as demais viram só texto).
+MAX_HISTORY_IMAGES = 2
 
 QUOTA_MESSAGE = (
     "Não foi possível responder porque os serviços de IA disponíveis atingiram seus limites de utilização. "
@@ -29,29 +33,61 @@ def make_title(text: str) -> str:
     return line or "Nova conversa"
 
 
-def build_history(messages: list[dict[str, Any]], settings: Settings) -> list[dict[str, str]]:
-    """Usa apenas as mensagens mais recentes, respeitando limites de quantidade e caracteres."""
-    picked: list[dict[str, str]] = []
+def build_history(
+    messages: list[dict[str, Any]],
+    settings: Settings,
+    image_loader: Any = None,
+) -> list[dict[str, Any]]:
+    """Usa apenas as mensagens mais recentes, respeitando limites de quantidade e caracteres.
+
+    `image_loader(image_id)` devolve {"mime": str, "data": bytes} para anexar imagens às
+    mensagens do usuário. Apenas as imagens mais recentes são reenviadas (controle de custo).
+    """
+    picked: list[dict[str, Any]] = []
     total_chars = 0
     for msg in reversed(messages):
         role = msg.get("role")
         content = (msg.get("content") or "").strip()
-        if role not in ("user", "assistant") or not content:
+        image_id = msg.get("image_id") if role == "user" else None
+        if role not in ("user", "assistant") or (not content and not image_id):
             continue
         if picked and len(picked) >= settings.history_max_messages:
             break
         if picked and total_chars + len(content) > settings.history_max_chars:
             break
-        picked.append({"role": role, "content": content})
+        picked.append({"role": role, "content": content, "_image_id": image_id})
         total_chars += len(content)
     picked.reverse()
+    # Anexa as imagens das mensagens mais recentes (até MAX_HISTORY_IMAGES)
+    if image_loader is not None:
+        attached = 0
+        for msg in reversed(picked):
+            image_id = msg.pop("_image_id", None)
+            if not image_id or attached >= MAX_HISTORY_IMAGES:
+                continue
+            loaded = image_loader(image_id)
+            if loaded:
+                msg["images"] = [loaded]
+                attached += 1
+    else:
+        for msg in picked:
+            msg.pop("_image_id", None)
     # Mescla mensagens consecutivas do mesmo papel (ex.: após uma falha sem resposta)
-    merged: list[dict[str, str]] = []
+    merged: list[dict[str, Any]] = []
     for msg in picked:
         if merged and merged[-1]["role"] == msg["role"]:
-            merged[-1]["content"] = merged[-1]["content"] + "\n\n" + msg["content"]
+            prev = merged[-1]
+            if prev["content"] and msg["content"]:
+                prev["content"] = prev["content"] + "\n\n" + msg["content"]
+            elif msg["content"]:
+                prev["content"] = msg["content"]
+            if msg.get("images"):
+                prev.setdefault("images", []).extend(msg["images"])
         else:
-            merged.append(dict(msg))
+            entry: dict[str, Any] = {"role": msg["role"], "content": msg["content"]}
+            if msg.get("images"):
+                entry["images"] = list(msg["images"])
+            merged.append(entry)
     return merged
 
 
@@ -61,6 +97,7 @@ def message_to_public(msg: dict[str, Any]) -> dict[str, Any]:
         "id": msg.get("id"),
         "role": msg.get("role"),
         "content": msg.get("content"),
+        "image": upload_message_image(msg.get("image_id")),
         "provider": msg.get("provider"),
         "model": msg.get("model"),
         "created_at": msg.get("created_at"),
@@ -127,6 +164,12 @@ def router_error_to_apperror(exc: RouterError, router: ModelRouter, task: str) -
             "indisponíveis. Tente novamente em instantes.",
         )
 
+    if exc.kind == "vision_not_configured":
+        return AppError(
+            503, "vision_not_configured",
+            "Não foi possível analisar a imagem porque nenhum provedor de IA configurado no servidor aceita imagens. "
+            "Configure um provedor com visão (ex.: GEMINI_API_KEY ou OPENAI_API_KEY com um modelo multimodal).",
+        )
     if exc.kind == "not_configured":
         return AppError(
             503, "ai_not_configured",
@@ -159,12 +202,27 @@ async def handle_chat(
     settings: Settings,
     limiter: SlidingWindowLimiter,
     inflight: InFlightGuard,
+    image_id: str | None = None,
 ) -> dict[str, Any]:
     text = message.strip()
     if not text:
         raise AppError(422, "empty_message", "Digite uma mensagem para o JARVIS.")
     if len(text) > settings.max_input_chars:
         raise AppError(422, "message_too_long", f"A mensagem excede o limite de {settings.max_input_chars} caracteres.")
+
+    # Imagem anexada (opcional): precisa existir, pertencer a este cliente e estar em disco.
+    image_upload: dict[str, Any] | None = None
+    if image_id:
+        image_upload = db.get_upload(image_id)
+        image_path = resolve_upload_path(settings, image_upload) if image_upload else None
+        if (
+            image_upload is None
+            or image_upload["client_id"] != client_id
+            or image_path is None
+            or not image_path.is_file()
+        ):
+            raise AppError(404, "upload_not_found", "A imagem anexada não foi encontrada. Anexe-a novamente.")
+    effective_image_id = image_id if image_upload is not None else None
 
     if not inflight.try_acquire(client_id, settings.max_inflight_per_client):
         raise AppError(429, "too_many_inflight", "Você já tem uma solicitação em andamento. Aguarde a resposta anterior.")
@@ -212,11 +270,29 @@ async def handle_chat(
                 raise AppError(404, "conversation_not_found", "Conversa não encontrada.")
 
         if conversation is None:
-            conversation = db.create_conversation(client_id, make_title(text))
+            title = make_title(text) if text else "Análise de imagem"
+            conversation = db.create_conversation(client_id, title)
             db.prune_conversations(client_id, settings.max_conversations_per_user)
 
-        user_msg = db.add_message(conversation["id"], "user", text)
-        history = build_history(db.get_messages(conversation["id"]), settings)
+        user_msg = db.add_message(conversation["id"], "user", text, image_id=effective_image_id)
+
+        def load_image(for_image_id: str) -> dict[str, Any] | None:
+            row = image_upload if (image_upload and image_upload["id"] == for_image_id) else db.get_upload(for_image_id)
+            if row is None or row["client_id"] != client_id:
+                return None
+            path = resolve_upload_path(settings, row)
+            if path is None or not path.is_file():
+                return None
+            try:
+                data = path.read_bytes()
+            except OSError:
+                return None
+            if not data or len(data) > settings.max_upload_bytes:
+                return None
+            return {"mime": row["mime"], "data": data}
+
+        history = build_history(db.get_messages(conversation["id"]), settings, load_image)
+        requires_vision = any(m.get("images") for m in history)
 
         try:
             outcome: Outcome = await router.run_chat(
@@ -225,6 +301,7 @@ async def handle_chat(
                 max_output_tokens=settings.max_output_tokens,
                 selected=selected,
                 client_id=client_id,
+                requires_vision=requires_vision,
             )
         except RouterError as exc:
             raise router_error_to_apperror(exc, router, "chat") from exc
@@ -256,6 +333,7 @@ async def handle_chat(
             },
             "user_message": {
                 "id": user_msg["id"], "role": "user", "content": user_msg["content"],
+                "image": upload_message_image(user_msg.get("image_id")),
                 "created_at": user_msg["created_at"], "created_at_iso": iso(user_msg["created_at"]),
             },
             "assistant_message": {

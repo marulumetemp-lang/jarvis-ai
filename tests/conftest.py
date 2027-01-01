@@ -42,6 +42,7 @@ class FakeProvider(BaseProvider):
         configured: bool = True,
         supports_chat: bool = True,
         supports_image: bool = True,
+        supports_vision: bool = False,
         chat_model: str = "fake-chat",
         image_model: str = "fake-image",
     ):
@@ -51,9 +52,11 @@ class FakeProvider(BaseProvider):
         self._configured = configured
         self.supports_chat = supports_chat
         self.supports_image = supports_image
+        self.supports_vision = supports_vision
         self.chat_script: list = []
         self.image_script: list = []
         self.calls: list[tuple] = []
+        self.last_messages: list = []
         self.models: list | None = None
 
     @property
@@ -62,6 +65,7 @@ class FakeProvider(BaseProvider):
 
     def chat(self, messages, system, max_output_tokens, model=None):
         self.calls.append(("chat", model, len(messages)))
+        self.last_messages = messages
         if self.chat_script:
             item = self.chat_script.pop(0)
             if isinstance(item, BaseException):

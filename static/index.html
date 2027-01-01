@@ -42,6 +42,7 @@
     <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></symbol>
     <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7-10-7-10-7z"/><circle cx="12" cy="12" r="3"/></symbol>
     <symbol id="i-chevron" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></symbol>
+    <symbol id="i-paperclip" viewBox="0 0 24 24"><path d="M21.4 11.1l-9.2 9.2a6 6 0 0 1-8.5-8.5l9.5-9.5a4 4 0 0 1 5.7 5.7l-9.5 9.5a2 2 0 0 1-2.8-2.8l8.5-8.5"/></symbol>
   </svg>
 
   <!-- ============ FUNDO ============ -->
@@ -144,7 +145,7 @@
             <span class="eyebrow eyebrow-light"><span class="pulse-dot"></span>Assistente pessoal · IA · Voz · Imagens</span>
             <h2 class="welcome-title">JARVIS <span class="text-outline">AI</span><i>.</i></h2>
             <p class="welcome-sub">Criado por <strong>Daniel</strong></p>
-            <p class="welcome-text">Pergunte, aprenda, programe e crie. Seu assistente está pronto para responder por texto ou voz — e seus limites são controlados com segurança.</p>
+            <p class="welcome-text">Pergunte, aprenda, programe e crie. Converse por texto ou voz, anexe uma imagem para o JARVIS analisar de verdade e use os recursos com segurança — o acesso é livre para todo mundo.</p>
             <div class="chips" id="suggestionChips">
               <button class="chip" type="button" data-prompt="Explique a computação quântica como se eu tivesse 12 anos.">Explique computação quântica</button>
               <button class="chip" type="button" data-prompt="Me ajude a depurar um código Python que está dando erro. Vou colar o código e a mensagem de erro.">Depurar código Python</button>
@@ -163,9 +164,9 @@
                 <p>Fale pelo microfone e ouça as respostas com a voz do seu navegador.</p>
               </article>
               <article class="feature-card">
-                <span class="feature-icon"><svg class="icon"><use href="#i-image"/></svg></span>
-                <h3>Geração de imagens</h3>
-                <p>Descreva uma cena e gere imagens reais pelo provedor configurado.</p>
+                <span class="feature-icon"><svg class="icon"><use href="#i-eye"/></svg></span>
+                <h3>Análise de imagens</h3>
+                <p>Anexe uma foto, print ou gráfico e peça uma análise real. Você também pode gerar imagens no estúdio visual.</p>
               </article>
             </div>
           </div>
@@ -183,9 +184,26 @@
           <div class="chat-alerts" id="chatAlerts" role="alert"></div>
           <form class="composer" id="chatForm" autocomplete="off">
             <div class="composer-box">
+              <div class="attach-preview" id="attachPreview" hidden>
+                <div class="attach-thumb-wrap">
+                  <img id="attachThumb" class="attach-thumb" alt="Pré-visualização da imagem anexada">
+                  <span class="attach-loading" id="attachLoading" hidden><span class="spinner" aria-hidden="true"></span></span>
+                </div>
+                <div class="attach-info">
+                  <strong id="attachName">Imagem</strong>
+                  <span id="attachMeta">Pronta para enviar</span>
+                </div>
+                <button type="button" class="attach-remove" id="attachRemove" aria-label="Remover imagem anexada" title="Remover imagem">
+                  <svg class="icon"><use href="#i-x"/></svg>
+                </button>
+              </div>
               <label class="sr-only" for="chatInput">Mensagem para o JARVIS</label>
-              <textarea id="chatInput" rows="1" maxlength="20000" placeholder="Pergunte algo ao JARVIS…" enterkeyhint="send"></textarea>
+              <textarea id="chatInput" rows="1" maxlength="20000" placeholder="Pergunte algo ou anexe uma imagem para o JARVIS analisar…" enterkeyhint="send"></textarea>
               <div class="composer-tools">
+                <input type="file" id="imageFile" accept="image/png,image/jpeg,image/webp" hidden>
+                <button type="button" class="tool-btn" id="attachBtn" aria-label="Anexar imagem para análise" title="Anexar imagem (PNG, JPG ou WEBP)">
+                  <svg class="icon"><use href="#i-paperclip"/></svg>
+                </button>
                 <button type="button" class="tool-btn" id="micBtn" aria-label="Falar por voz" aria-pressed="false" title="Falar por voz">
                   <svg class="icon"><use href="#i-mic"/></svg>
                 </button>
@@ -200,7 +218,7 @@
               </div>
             </div>
             <div class="composer-meta">
-              <span id="composerHint">Enter envia · Shift+Enter quebra linha</span>
+              <span id="composerHint">Enter envia · Shift+Enter quebra linha · Imagens: PNG, JPG ou WEBP (até 5 MB)</span>
               <span id="charCount">0 / 6000</span>
             </div>
           </form>
@@ -293,7 +311,11 @@
             <div class="faq" id="faqList">
               <details class="faq-item" open>
                 <summary>O que é o JARVIS AI? <svg class="icon"><use href="#i-chevron"/></svg></summary>
-                <p>É um assistente pessoal de inteligência artificial criado por Daniel. Ele responde perguntas, explica assuntos, ajuda com programação, cria textos, lê respostas em voz alta e gera imagens a partir de descrições.</p>
+                <p>É um assistente de inteligência artificial criado por Daniel, com acesso gratuito e livre para todas as pessoas. Ele responde perguntas, explica assuntos, ajuda com programação, cria textos, lê respostas em voz alta, analisa imagens enviadas por você (fotos, prints, gráficos) e gera imagens a partir de descrições.</p>
+              </details>
+              <details class="faq-item">
+                <summary>Como faço o JARVIS analisar uma imagem? <svg class="icon"><use href="#i-chevron"/></svg></summary>
+                <p>No chat, clique no ícone de clipe ao lado do microfone (ou cole uma imagem com Ctrl+V) e escolha um arquivo PNG, JPG ou WEBP de até 5 MB. Escreva o que você quer saber sobre a imagem — por exemplo, “descreva esta foto” ou “resuma o texto deste print” — e envie. A imagem é analisada de verdade por um modelo com visão configurado no servidor. Sem pergunta, o JARVIS descreve a imagem automaticamente.</p>
               </details>
               <details class="faq-item">
                 <summary>Por que uma resposta pode demorar ou falhar? <svg class="icon"><use href="#i-chevron"/></svg></summary>
@@ -309,7 +331,7 @@
               </details>
               <details class="faq-item">
                 <summary>Onde ficam salvos meus dados? <svg class="icon"><use href="#i-chevron"/></svg></summary>
-                <p>As conversas, as imagens geradas e o histórico ficam em um banco SQLite no servidor do JARVIS AI, vinculados a um cookie assinado deste navegador. O conteúdo necessário para responder é enviado ao provedor de IA configurado. As chaves de API ficam somente no servidor, em variáveis de ambiente, e nunca são enviadas ao navegador.</p>
+                <p>As conversas, as imagens geradas, as imagens enviadas para análise e o histórico ficam em um banco SQLite no servidor do JARVIS AI, vinculados a um cookie assinado deste navegador. As imagens enviadas são privadas da sua sessão, usadas apenas para responder e removidas automaticamente após 3 dias (e também em reinícios do servidor). O conteúdo necessário para responder é enviado ao provedor de IA configurado. As chaves de API ficam somente no servidor, em variáveis de ambiente, e nunca são enviadas ao navegador.</p>
               </details>
               <details class="faq-item">
                 <summary>Existe um limite de uso? <svg class="icon"><use href="#i-chevron"/></svg></summary>
@@ -396,7 +418,7 @@
 
       <section class="drawer-section">
         <h3><svg class="icon"><use href="#i-lock"/></svg>Acesso e privacidade</h3>
-        <p class="help">As chaves de API ficam somente no servidor, em variáveis de ambiente (.env), e nunca são enviadas ao navegador.</p>
+        <p class="help">Acesso livre: qualquer pessoa pode usar o JARVIS AI sem código de acesso, dentro dos limites diários do servidor. As chaves de API ficam somente no servidor, em variáveis de ambiente (.env), e nunca são enviadas ao navegador.</p>
         <button type="button" class="btn btn-glass btn-block" id="logoutBtn" hidden>
           <svg class="icon"><use href="#i-logout"/></svg><span>Sair deste dispositivo</span>
         </button>

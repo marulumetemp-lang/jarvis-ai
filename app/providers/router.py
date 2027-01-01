@@ -349,13 +349,22 @@ class ModelRouter:
 
     async def run_chat(
         self,
-        messages: list[dict[str, str]],
+        messages: list[dict[str, Any]],
         system: str,
         max_output_tokens: int,
         selected: tuple[str, str] | None,
         client_id: str,
+        requires_vision: bool = False,
     ) -> Outcome:
         candidates = self.chat_candidates(selected)
+        if requires_vision:
+            # Só tenta provedores cujo modelo de chat aceita imagens (visão real).
+            candidates = [
+                (name, model) for name, model in candidates
+                if getattr(self.providers.get(name), "supports_vision", False)
+            ]
+            if not candidates:
+                raise RouterError("vision_not_configured")
 
         async def invoke(provider: BaseProvider, model: str) -> ChatResult:
             return await asyncio.to_thread(provider.chat, messages, system, max_output_tokens, model)

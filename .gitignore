@@ -17,6 +17,7 @@ htmlcov/
 data/*.db
 data/*.db-*
 data/generated/
+data/uploads/
 data/logs/
 *.log
 

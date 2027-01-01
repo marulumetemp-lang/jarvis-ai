@@ -19,7 +19,7 @@ from .config import STATIC_DIR, Settings, utc_day_start
 from .db import Database
 from .providers import build_providers
 from .providers.router import ModelRouter
-from .schemas import ChatRequest, ConversationPatch, ImageRequest, LoginRequest, SupportRequest
+from .schemas import ChatRequest, ConversationPatch, ImageRequest, LoginRequest, SupportRequest, UploadRequest
 from .security import (
     CLIENT_COOKIE,
     SESSION_COOKIE,
@@ -44,6 +44,7 @@ from .services.chat import (
 )
 from .services.email_service import send_support_email
 from .services.images import handle_image, image_to_public, resolve_image_path
+from .services.uploads import resolve_upload_path, save_upload
 
 logger = logging.getLogger("jarvis")
 
@@ -116,10 +117,14 @@ def create_app(settings: Settings | None = None, providers: list | None = None) 
     async def jarvis_middleware(request: Request, call_next):
         path = request.url.path
         if path.startswith("/api/"):
+            # Upload de imagem tem limite próprio (base64); as demais rotas continuam pequenas.
+            body_limit = settings.max_request_body_bytes
+            if path == "/api/uploads":
+                body_limit = max(body_limit, settings.max_upload_body_bytes)
             content_length = request.headers.get("content-length")
             if content_length:
                 try:
-                    too_big = int(content_length) > settings.max_request_body_bytes
+                    too_big = int(content_length) > body_limit
                 except ValueError:
                     too_big = True
                 if too_big:
@@ -190,12 +195,13 @@ def create_app(settings: Settings | None = None, providers: list | None = None) 
             "required": bool(state["required"]),
             "authenticated": bool(state["authenticated"]),
             "local_mode": bool(state["local_mode"]),
+            "open_access": bool(state.get("open_access")),
             "owner": settings.owner_name,
         }
         if not state["required"] and not state["authenticated"]:
             payload["message"] = (
                 "O acesso público ainda não foi liberado. O proprietário precisa definir "
-                "JARVIS_ACCESS_CODE no servidor."
+                "JARVIS_ACCESS_CODE ou JARVIS_OPEN_ACCESS=true no servidor."
             )
         return payload
 
@@ -214,8 +220,8 @@ def create_app(settings: Settings | None = None, providers: list | None = None) 
         if not allowed:
             secs = max(1, math.ceil(retry_after))
             raise AppError(429, "too_many_attempts", f"Muitas tentativas de acesso. Aguarde {secs} segundo(s) e tente novamente.", retry_after=retry_after)
-        if not settings.access_code:
-            raise AppError(400, "access_not_required", "Este servidor está em modo local e não exige código de acesso.")
+        if settings.open_access or not settings.access_code:
+            raise AppError(400, "access_not_required", "Este servidor não exige código de acesso.")
         candidate = body.code.strip().encode("utf-8")
         if not hmac.compare_digest(candidate, settings.access_code.encode("utf-8")):
             db.log_event(provider=None, task="auth", model=None, level="warning", code="login_failed",
@@ -234,7 +240,8 @@ def create_app(settings: Settings | None = None, providers: list | None = None) 
     async def auth_logout(request: Request, response: Response):
         response.delete_cookie(SESSION_COOKIE, path="/", httponly=True, samesite="lax", secure=is_https(request))
         payload = _auth_payload(request)
-        payload["authenticated"] = False
+        if not settings.open_access:
+            payload["authenticated"] = False
         return payload
 
     # ------------------------------------------------------------------ status / modelos
@@ -247,7 +254,10 @@ def create_app(settings: Settings | None = None, providers: list | None = None) 
         state = access_state(request)
         return {
             "app": {"name": "JARVIS AI", "owner": settings.owner_name, "version": "1.0.0", "server_time": iso(now)},
-            "access": {"required": bool(state["required"]), "authenticated": bool(state["authenticated"]), "local_mode": bool(state["local_mode"])},
+            "access": {
+                "required": bool(state["required"]), "authenticated": bool(state["authenticated"]),
+                "local_mode": bool(state["local_mode"]), "open_access": bool(state.get("open_access")),
+            },
             "providers": router.providers_status(),
             "services": {"chat": router.task_status("chat"), "image": router.task_status("image")},
             "limits": {
@@ -264,6 +274,7 @@ def create_app(settings: Settings | None = None, providers: list | None = None) 
                 "history_max_messages": settings.history_max_messages,
                 "history_max_chars": settings.history_max_chars,
                 "max_concurrency": settings.max_concurrency,
+                "max_upload_bytes": settings.max_upload_bytes,
             },
             "usage": {
                 "since_utc": iso(day_start),
@@ -298,7 +309,40 @@ def create_app(settings: Settings | None = None, providers: list | None = None) 
             message=body.message, conversation_id=body.conversation_id,
             provider=body.provider, model=body.model,
             client_id=request.state.client_id, db=db, router=router, settings=settings,
-            limiter=limiter, inflight=inflight,
+            limiter=limiter, inflight=inflight, image_id=body.image_id,
+        )
+
+    # ------------------------------------------------------------------ uploads de imagem (visão)
+    @app.post("/api/uploads", dependencies=[Depends(require_access)])
+    async def create_upload(body: UploadRequest, request: Request):
+        client_id = request.state.client_id
+        allowed, retry_after = limiter.allow(f"upload:{client_id}", 20, 60.0)
+        if not allowed:
+            secs = max(1, math.ceil(retry_after))
+            raise AppError(
+                429, "rate_limited",
+                f"Muitos envios de imagem em pouco tempo. Aguarde {secs} segundo(s) e tente novamente.",
+                retry_after=retry_after,
+            )
+        upload = await asyncio.to_thread(
+            save_upload,
+            db=db, settings=settings, client_id=client_id,
+            image_base64=body.image_base64, file_name=body.file_name,
+        )
+        return {"upload": upload}
+
+    @app.get("/api/uploads/{upload_id}/file", dependencies=[Depends(require_access)])
+    async def get_upload_file(upload_id: str, request: Request):
+        row = db.get_upload(upload_id)
+        path = resolve_upload_path(settings, row) if row else None
+        if row is None or row["client_id"] != request.state.client_id or path is None or not path.is_file():
+            raise AppError(404, "upload_not_found", "Imagem não encontrada.")
+        return FileResponse(
+            path, media_type=row.get("mime") or "image/jpeg",
+            headers={
+                "Cache-Control": "private, max-age=3600",
+                "Content-Disposition": f'inline; filename="{path.name}"',
+            },
         )
 
     # ------------------------------------------------------------------ conversas

@@ -38,8 +38,9 @@ services:
         value: "*"
       - key: JARVIS_SECRET_KEY
         generateValue: true
-      - key: JARVIS_ACCESS_CODE
-        sync: false
+      # Acesso público livre, sem código/senha (todo mundo pode usar o site).
+      - key: JARVIS_OPEN_ACCESS
+        value: "true"
       - key: GEMINI_API_KEY
         sync: false
       - key: GEMINI_MODEL
