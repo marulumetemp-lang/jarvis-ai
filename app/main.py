@@ -431,6 +431,7 @@ def create_app(settings: Settings | None = None, providers: list | None = None) 
                 "remaining_user": video_usage["remaining_user"],
                 "own_remaining": video_usage["own_remaining"],
                 "remaining_global": video_usage["remaining_global"],
+                "server_exhausted_today": bool(video_usage.get("server_exhausted_today")),
                 "resets_at_utc": video_usage["resets_at_utc"],
             },
             "limits": {
@@ -664,6 +665,8 @@ def create_app(settings: Settings | None = None, providers: list | None = None) 
                     "O CLōD limitou as tentativas agora. Aguarde alguns instantes e tente novamente.",
                     retry_after=exc.retry_after,
                 ) from exc
+            if exc.code == "key_restricted":
+                raise AppError(400, "clod_key_restricted", exc.message) from exc
             raise AppError(
                 503, "clod_validation_unavailable",
                 "Não foi possível validar a chave no CLōD agora. Tente novamente em instantes.",

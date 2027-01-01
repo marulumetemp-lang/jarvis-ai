@@ -91,6 +91,9 @@
     // Dia UTC em que o CLōD informou que a cota grátis da conta conectada acabou ('' = não).
     clodExhausted: '',
     clodExhaustedOwnerKey: '',
+    // Dia UTC em que o CLōD recusou a cota grátis do servidor (sem chave própria conectada).
+    serverExhausted: '',
+    serverExhaustedOwnerKey: '',
     view: 'chat',
     typingTimer: null,
     typingSlowTimer: null,
@@ -2204,6 +2207,7 @@
   // saldo), não só quando o CLōD esgotava a cota grátis do dia; por isso ela é ignorada e removida.
   const CLOD_EXHAUSTED_PREFIX = 'jarvis.clodExhausted.v2:';
   const CLOD_EXHAUSTED_LEGACY_PREFIX = 'jarvis.clodExhausted.v1:';
+  const SERVER_EXHAUSTED_PREFIX = 'jarvis.serverVideoExhausted.v1:';
   const CLOD_KEY_MIN_CHARS = 16;
   const CLOD_KEY_MAX_CHARS = 1024;
 
@@ -2322,6 +2326,25 @@
     } catch (_) { /* armazenamento indisponível: vale só para esta página */ }
   }
 
+  function serverExhaustedStorageKey() {
+    return SERVER_EXHAUSTED_PREFIX + clodOwnerSuffix();
+  }
+
+  function serverExhaustedToday() {
+    const v = state.status && state.status.video ? state.status.video : null;
+    if (v && v.server_exhausted_today) return true;
+    return !!state.serverExhausted && state.serverExhausted === utcDateKey();
+  }
+
+  function setServerExhausted(value) {
+    state.serverExhausted = value ? utcDateKey() : '';
+    const storageKey = state.serverExhaustedOwnerKey || serverExhaustedStorageKey();
+    try {
+      if (value) window.localStorage.setItem(storageKey, state.serverExhausted);
+      else window.localStorage.removeItem(storageKey);
+    } catch (_) { /* armazenamento indisponível: vale só para esta página */ }
+  }
+
   function setClodNotice(message, type = 'err') {
     state.clodNotice = message ? { message, type } : null;
     renderClodAlert();
@@ -2394,6 +2417,8 @@
     state.clodKeyOwnerKey = '';
     state.clodExhausted = '';
     state.clodExhaustedOwnerKey = '';
+    state.serverExhausted = '';
+    state.serverExhaustedOwnerKey = '';
     state.clodOpen = false;
     state.clodSaving = false;
     state.clodNotice = null;
@@ -2404,9 +2429,11 @@
   function loadClodConnection() {
     state.clodKeyOwnerKey = clodKeyStorageKey();
     state.clodExhaustedOwnerKey = clodExhaustedStorageKey();
+    state.serverExhaustedOwnerKey = serverExhaustedStorageKey();
     try { window.localStorage.removeItem(CLOD_EXHAUSTED_LEGACY_PREFIX + clodOwnerSuffix()); } catch (_) { /* ignorar */ }
     let key = '';
     let exhausted = '';
+    let serverExhausted = '';
     try {
       const raw = window.localStorage.getItem(state.clodKeyOwnerKey);
       const normalized = normalizeClodKey(raw);
@@ -2417,8 +2444,13 @@
       // A marca vale só para o dia UTC em que foi gravada (a cota do CLōD renova à meia-noite UTC).
       if (rawExhausted && rawExhausted === utcDateKey()) exhausted = rawExhausted;
     } catch (_) { exhausted = ''; }
+    try {
+      const rawServer = window.localStorage.getItem(state.serverExhaustedOwnerKey);
+      if (rawServer && rawServer === utcDateKey()) serverExhausted = rawServer;
+    } catch (_) { serverExhausted = ''; }
     state.clodKey = key;
     state.clodExhausted = key ? exhausted : '';
+    state.serverExhausted = serverExhausted;
     state.clodOpen = false;
     state.clodSaving = false;
     state.clodNotice = null;
@@ -2521,6 +2553,7 @@
       // o contador local é por chave e não deve bloquear nem mostrar "esgotado" sem o CLōD avisar.
       return clodExhaustedToday() ? 0 : null;
     }
+    if (serverExhaustedToday()) return 0;
     if (v.enabled === false) return 0;
     return Math.max(0, Math.min(Number(v.remaining_user) || 0, Number(v.remaining_global) || 0));
   }
@@ -2693,6 +2726,8 @@
         else if (clodExhaustedToday()) blocked = true;
       } else if (v.enabled === false) {
         blocked = true;
+      } else if (serverExhaustedToday()) {
+        blocked = true;
       } else if ((Number(v.remaining_global) || 0) <= 0 || (Number(v.remaining_user) || 0) <= 0) {
         blocked = true;
       }
@@ -2724,6 +2759,7 @@
     const own = !!state.clodKey && ownSupported;
     const available = own || serverEnabled;
     const ownExhausted = own && clodExhaustedToday();
+    const serverExhausted = !own && serverExhaustedToday();
     const serverRemaining = v ? Math.max(0, Math.min(Number(v.remaining_user) || 0, Number(v.remaining_global) || 0)) : 0;
     if (note) {
       if (own) {
@@ -2735,6 +2771,8 @@
         note.textContent = ownSupported
           ? 'Cota do servidor indisponível — conecte sua conta CLōD para gerar vídeos.'
           : 'Serviço de vídeo não configurado neste servidor.';
+      } else if (serverExhausted) {
+        note.textContent = 'Cota grátis de hoje do servidor esgotada no CLōD · renova à meia-noite (UTC).';
       } else if (serverRemaining <= 0) {
         note.textContent = 'Cota grátis de hoje esgotada · renova à meia-noite (UTC).';
       } else {
@@ -2772,6 +2810,10 @@
           } else {
             box.appendChild(make('p', 'help', 'Você está usando a cota gratuita da sua conta CLōD: 3 vídeos grátis por dia por conta (renovados à meia-noite UTC), controlados pelo CLōD. A cota compartilhada do servidor não é consumida; gerar outra chave na mesma conta não renova a cota.'));
           }
+        } else if (serverExhausted) {
+          // O CLōD recusou a cota grátis do dia da conta do servidor; o contador local pode
+          // estar zerado por reinício/deploy (SQLite efêmero), então não mostrar 3/3 enganoso.
+          box.appendChild(make('p', 'help', 'O CLōD informou que a cota grátis de hoje da conta do servidor já foi usada. O limite é renovado à meia-noite (UTC). Para gerar agora, conecte sua conta CLōD gratuita acima.'));
         } else {
           addQuotaRow(box, 'Seus vídeos hoje', v.user_today, v.daily_per_user);
           addQuotaRow(box, 'Cota grátis do servidor hoje', v.global_today, v.daily_global);
@@ -2779,7 +2821,7 @@
         if (v.resets_at_utc) {
           box.appendChild(make('p', 'help', 'Renova em ' + formatDateTime(v.resets_at_utc) + ' (meia-noite UTC).'));
         }
-        if (!own && svc && svc.state === 'degraded') {
+        if (!own && !serverExhausted && svc && svc.state === 'degraded') {
           box.appendChild(make('p', 'provider-note', 'A última geração falhou. Ao gerar novamente, uma nova tentativa é feita no serviço.'));
         }
         if (ownSupported && !state.clodKey) {
@@ -3089,6 +3131,8 @@
     stopVideoProcessingUI();
     state.generatingVideo = false;
     clearVideoAlert();
+    // Um vídeo gerado com a chave do servidor prova que a cota grátis do servidor voltou.
+    if (!state.clodKey) setServerExhausted(false);
     renderVideoResult(video);
     renderVideoStory();
     if (video.story_id) completeVideoStory(video).catch(() => {});
@@ -3120,17 +3164,25 @@
       );
       renderClodBox();
     }
-    if (err.code === 'free_exhausted' && state.clodKey) {
-      // O CLōD informou que a cota grátis do dia da conta conectada acabou (por exemplo, a
-      // mesma conta CLōD usada pelo servidor, outra chave da mesma conta, ou vídeos já gastos
-      // no site do CLōD): a marca vale para o dia UTC atual e some sozinha na meia-noite UTC
-      // ou ao conectar outra chave. Outros erros de cota (orçamento, saldo) não marcam o dia.
-      setClodExhausted(true);
-      setClodNotice(
-        err.message || 'Os vídeos grátis de hoje da sua conta CLōD já foram usados. O limite é renovado à meia-noite (UTC).',
-        'warn'
-      );
-      renderVideoEngine();
+    if (err.code === 'free_exhausted') {
+      if (state.clodKey) {
+        // O CLōD informou que a cota grátis do dia da conta conectada acabou (por exemplo, a
+        // mesma conta CLōD usada pelo servidor, outra chave da mesma conta, ou vídeos já gastos
+        // no site do CLōD): a marca vale para o dia UTC atual e some sozinha na meia-noite UTC
+        // ou ao conectar outra chave. Outros erros de cota (orçamento, saldo) não marcam o dia.
+        setClodExhausted(true);
+        setClodNotice(
+          err.message || 'Os vídeos grátis de hoje da sua conta CLōD já foram usados. O limite é renovado à meia-noite (UTC).',
+          'warn'
+        );
+        renderVideoEngine();
+      } else {
+        // O CLōD recusou a cota grátis do dia da conta do servidor. Guarda o dia no navegador
+        // para o painel não voltar a mostrar "3 de 3 restante(s)" quando o SQLite do Render for
+        // reiniciado (deploy/spin-down) e o contador local zerar.
+        setServerExhausted(true);
+        renderVideoEngine();
+      }
     }
     renderVideoGallery();
     renderVideoStory();
@@ -3251,7 +3303,7 @@
       const ownHint = (!v || v.own_key_supported !== false)
         ? ' Para ter 3 vídeos grátis por dia só para você, conecte sua conta CLōD gratuita no formulário acima.'
         : '';
-      if (v && (Number(v.remaining_global) || 0) <= 0) {
+      if (v && (serverExhaustedToday() || (Number(v.remaining_global) || 0) <= 0)) {
         videoAlert('A cota gratuita de vídeos de hoje do servidor já foi usada (o limite é compartilhado entre os usuários). O limite é renovado à meia-noite (UTC).' + ownHint, 'warn');
         return;
       }
@@ -3316,6 +3368,10 @@
         state.clodOpen = true;
         setClodNotice('A chave da sua conta CLōD enviada é inválida. Copie a chave completa em app.clod.io/user/api-keys e conecte novamente.', 'err');
         renderClodBox();
+      }
+      if (err && err.code === 'free_exhausted' && !ownMode) {
+        setServerExhausted(true);
+        renderVideoEngine();
       }
       renderVideoStory();
       loadStatus().catch(() => {});

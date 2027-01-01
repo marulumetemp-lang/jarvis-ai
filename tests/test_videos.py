@@ -349,6 +349,44 @@ def test_video_submit_quota_error_releases_reservation(tmp_path, clod_stub):
         assert client.get("/api/status").json()["services"]["video"]["state"] == "ok"
 
 
+def test_server_free_exhausted_marks_status_and_skips_clod_until_next_day(tmp_path, clod_stub):
+    settings = make_settings(tmp_path)
+    clod_stub["submit_error"] = ClodVideoError("free_exhausted", clod_video.FREE_EXHAUSTED_MESSAGE)
+    with TestClient(create_app(settings, fake_providers()), client=("203.0.113.111", 5000)) as client:
+        created = client.post("/api/videos", json={"prompt": "Praia ao pôr do sol com ondas calmas"})
+        assert created.status_code == 200, created.text
+        failed = wait_video(client, created.json()["video"]["id"])
+        assert failed["status"] == "failed"
+        assert failed["error"]["code"] == "free_exhausted"
+        status = client.get("/api/status").json()
+        video = status["video"]
+        assert video["server_exhausted_today"] is True
+        assert video["remaining_global"] == 0 and video["remaining_user"] == 0
+        assert video["global_today"] == 0  # reserva devolvida
+        assert status["services"]["video"]["state"] == "degraded"
+        # Não chama o CLōD de novo enquanto a cota grátis do servidor estiver esgotada no dia.
+        submitted_before = len(clod_stub["submitted"])
+        again = client.post("/api/videos", json={"prompt": "Outra cena na praia"})
+        assert again.status_code == 429
+        assert again.json()["error"]["code"] == "free_exhausted"
+        assert len(clod_stub["submitted"]) == submitted_before
+        # A marca vale só para o dia UTC atual.
+        svc = client.app.state.video_service
+        assert svc.usage(None, now=time.time() + 86400)["server_exhausted_today"] is False
+        # A chave própria continua funcionando mesmo com a cota do servidor esgotada.
+        clod_stub["submit_error"] = None
+        own = client.post(
+            "/api/videos", json={"prompt": "Cena com a chave do usuário"},
+            headers={"X-Clod-Key": USER_KEY},
+        )
+        assert own.status_code == 200, own.text
+        done = wait_video(client, own.json()["video"]["id"])
+        assert done["status"] == "ok"
+        # O sucesso com a chave própria não libera a cota do servidor.
+        video_after = client.get("/api/status").json()["video"]
+        assert video_after["server_exhausted_today"] is True
+
+
 def test_video_failed_job_releases_reservation(tmp_path, clod_stub):
     settings = make_settings(tmp_path)
     clod_stub["poll_sequence"] = ["failed"]
@@ -1037,6 +1075,12 @@ def test_validate_clod_key_endpoint_and_errors(monkeypatch, tmp_path):
             return False
         if key == "clod-chave-instavel-1234567890":
             raise ClodVideoError("unavailable", "fora do ar")
+        if key == "clod-chave-restrita-1234567890":
+            raise ClodVideoError(
+                "key_restricted",
+                "A sua chave CLōD não tem permissão para gerar vídeos (chave somente leitura ou de faturamento).",
+                http_status=403,
+            )
         if key == "clod-chave-limitada-1234567890":
             raise ClodVideoError("rate_limited", "calma", retry_after=12.0)
         return True
@@ -1057,6 +1101,13 @@ def test_validate_clod_key_endpoint_and_errors(monkeypatch, tmp_path):
         assert unstable.status_code == 503
         assert unstable.json()["error"]["code"] == "clod_validation_unavailable"
 
+        restricted = client.post(
+            "/api/videos/clod/validate", json={"api_key": "clod-chave-restrita-1234567890"}
+        )
+        assert restricted.status_code == 400
+        assert restricted.json()["error"]["code"] == "clod_key_restricted"
+        assert "somente leitura ou de faturamento" in restricted.json()["error"]["message"]
+
         limited = client.post("/api/videos/clod/validate", json={"api_key": "clod-chave-limitada-1234567890"})
         assert limited.status_code == 429
         assert limited.json()["error"]["code"] == "rate_limited"
@@ -1066,9 +1117,9 @@ def test_validate_clod_key_endpoint_and_errors(monkeypatch, tmp_path):
         assert short.status_code == 400 and short.json()["error"]["code"] == "invalid_clod_key"
         spaced = client.post("/api/videos/clod/validate", json={"api_key": "chave com espaco interno 1234567890"})
         assert spaced.status_code == 400 and spaced.json()["error"]["code"] == "invalid_clod_key"
-        assert len(calls) == 4  # formato inválido nem chega ao CLōD
+        assert len(calls) == 5  # formato inválido nem chega ao CLōD
 
-        for res in (ok, bad, unstable, limited, short, spaced):
+        for res in (ok, bad, unstable, restricted, limited, short, spaced):
             assert USER_KEY not in res.text
         status = client.get("/api/status").json()
         assert status["video"]["user_today"] == 0 and status["video"]["own_today"] == 0
@@ -1098,6 +1149,19 @@ def test_clod_validate_api_key_real_client(monkeypatch, tmp_path):
     queue = [
         httpx.Response(200, json={"object": "list", "data": []}, request=httpx.Request("GET", url)),
         httpx.Response(401, json={"error": {"code": "invalid_api_key", "message": "invalid"}},
+                       request=httpx.Request("GET", url)),
+        httpx.Response(403, json={"error": {"code": "insufficient_scope", "message": "preset"}},
+                       request=httpx.Request("GET", url)),
+        httpx.Response(403, json={"error": {"code": "ip_not_allowed", "message": "ip"}},
+                       request=httpx.Request("GET", url)),
+        httpx.Response(402, json={"error": {"code": "budget_exceeded", "message": "sandbox key"}},
+                       request=httpx.Request("GET", url)),
+        httpx.Response(403, json={"error": {"code": "balance_unavailable", "message": "try later"}},
+                       request=httpx.Request("GET", url)),
+        httpx.Response(402, json={"error": {"code": "insufficient_quota",
+                                            "message": "Your free videos for today are used up"}},
+                       request=httpx.Request("GET", url)),
+        httpx.Response(429, json={"error": {"code": "free_requests_exhausted", "message": "used up"}},
                        request=httpx.Request("GET", url)),
         httpx.Response(429, json={"error": {"code": "rate_limit_exceeded", "message": "slow down"}},
                        headers={"retry-after": "9"}, request=httpx.Request("GET", url)),
@@ -1131,6 +1195,34 @@ def test_clod_validate_api_key_real_client(monkeypatch, tmp_path):
     assert calls[0]["url"] == "https://api.clod.example/v1/videos?limit=1"
 
     assert asyncio.run(clod_video.validate_api_key(settings, USER_KEY)) is False
+
+    with pytest.raises(ClodVideoError) as scope:
+        asyncio.run(clod_video.validate_api_key(settings, USER_KEY))
+    assert scope.value.code == "key_restricted"
+    assert "preset API ou Full" in scope.value.message
+    assert USER_KEY not in scope.value.message and USER_KEY not in (scope.value.detail or "")
+
+    with pytest.raises(ClodVideoError) as ip_restricted:
+        asyncio.run(clod_video.validate_api_key(settings, USER_KEY))
+    assert ip_restricted.value.code == "key_restricted"
+    assert "IPs permitidos" in ip_restricted.value.message
+
+    # Chave sandbox ($0) é recusada com o motivo real, não como "chave inválida".
+    with pytest.raises(ClodVideoError) as sandbox:
+        asyncio.run(clod_video.validate_api_key(settings, USER_KEY))
+    assert sandbox.value.code == "key_restricted"
+    assert "sandbox" in sandbox.value.message
+
+    # Falha temporária ao ler o saldo não vira erro de chave: o usuário pode tentar de novo.
+    with pytest.raises(ClodVideoError) as balance:
+        asyncio.run(clod_video.validate_api_key(settings, USER_KEY))
+    assert balance.value.code == "unavailable"
+    assert "saldo" in balance.value.message
+    assert USER_KEY not in (balance.value.detail or "")
+
+    # Cota grátis do dia esgotada não invalida a chave: a geração mostra a mensagem própria.
+    assert asyncio.run(clod_video.validate_api_key(settings, USER_KEY)) is True
+    assert asyncio.run(clod_video.validate_api_key(settings, USER_KEY)) is True
 
     with pytest.raises(ClodVideoError) as limited:
         asyncio.run(clod_video.validate_api_key(settings, USER_KEY))
@@ -1361,6 +1453,14 @@ def test_frontend_own_key_uses_free_exhausted_and_not_local_own_remaining():
     assert "jarvis.clodExhausted.v2:" in js
     assert "jarvis.clodExhausted.v1:" in js
     assert "removeItem(CLOD_EXHAUSTED_LEGACY_PREFIX" in js
+    # A cota grátis do servidor esgotada no CLōD também fica marcada no dia (backend + navegador)
+    # para o painel não mostrar "3 de 3 restante(s)" após o SQLite efêmero do Render reiniciar.
+    assert "jarvis.serverVideoExhausted.v1:" in js
+    assert "server_exhausted_today" in js
+    assert "setServerExhausted(true)" in js
+    assert "Cota grátis de hoje do servidor esgotada no CLōD" in js
+    # Com o servidor esgotado no dia, não mostrar "ao gerar novamente, uma nova tentativa é feita".
+    assert "!own && !serverExhausted && svc && svc.state === 'degraded'" in js
 
 
 def test_interrupted_video_refunds_reserved_quota_after_restart(tmp_path, clod_stub):

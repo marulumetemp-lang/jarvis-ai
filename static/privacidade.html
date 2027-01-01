@@ -11,7 +11,7 @@
   <link rel="manifest" href="/manifest.webmanifest">
   <link rel="apple-touch-icon" href="/static/img/apple-touch-icon.png">
   <link rel="stylesheet" href="/static/fonts/fonts.css">
-  <link rel="stylesheet" href="/static/css/style.css?v=20270102-2">
+  <link rel="stylesheet" href="/static/css/style.css?v=20270102-3">
 </head>
 <body class="legal-body">
   <main class="legal-page">
@@ -51,6 +51,7 @@
       <p>Quando você entra com o Google, esses dados ficam vinculados à sua conta. Sem login, ficam vinculados a um cookie aleatório deste navegador. As imagens enviadas para análise são usadas apenas para responder à sua mensagem e são removidas automaticamente após 3 dias (e também quando o servidor é reiniciado). Os vídeos gerados e seus últimos quadros ficam salvos no servidor, vinculados à sua conta ou navegador, até que você os exclua pela interface ou até o servidor ser reiniciado.</p>
       <p>Além disso, a história em vídeo (título, quantidade de cenas, descrição da última cena e o último quadro em tamanho reduzido) fica guardada no <strong>armazenamento local do seu próprio navegador</strong> (<code>localStorage</code>), separada por conta Google ou visitante, para que você possa continuar a história no dia seguinte mesmo se o servidor reiniciar. Esses dados não são enviados ao servidor só por estarem guardados; eles ficam no seu dispositivo e podem ser apagados limpando os dados do navegador.</p>
       <p>Se você optar por conectar sua própria conta CLōD na seção <em>Vídeos</em>, a chave de API que você colar também fica guardada <strong>somente no <code>localStorage</code> deste navegador</strong>, separada por conta Google (ou visitante), e nunca é exibida novamente pela interface. Ela é enviada ao servidor do JARVIS AI apenas em duas situações: para validar a chave no momento de conectar e no cabeçalho das solicitações de geração de vídeo; o servidor a usa somente em memória para falar com o CLōD em seu nome e <strong>não grava a chave em banco de dados, arquivos ou logs</strong> — no banco fica apenas uma impressão digital (HMAC-SHA256) usada para contar a cota diária de vídeos por chave. Para remover a chave do navegador, clique em “Desconectar” na seção Vídeos ou limpe os dados do site no navegador.</p>
+      <p>O navegador também guarda no <code>localStorage</code>, separada por conta Google ou visitante, apenas a data UTC do dia em que o CLōD informou que a cota grátis de vídeos acabou (da sua conta conectada ou da conta do servidor), para a interface não oferecer uma geração que será recusada até a meia-noite UTC. Essa marca contém somente a data e deixa de valer sozinha no dia seguinte (meia-noite UTC); a marca da conta conectada é limpa ao conectar, trocar ou desconectar a chave, e a da conta do servidor é limpa ao gerar um vídeo com sucesso usando a cota do servidor.</p>
     </section>
 
     <section class="legal-section">

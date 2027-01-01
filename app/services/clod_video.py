@@ -43,7 +43,8 @@ _OWN_KEY_ERROR_MAP: dict[str, tuple[str, str]] = {
     "insufficient_scope": (
         "auth",
         "A sua chave CLōD não tem permissão para gerar vídeos (chave somente leitura ou de "
-        "faturamento). Gere uma chave com permissão de API em app.clod.io/user/api-keys.",
+        "faturamento). Gere uma chave com permissão de API (preset API ou Full) em "
+        "app.clod.io/user/api-keys.",
     ),
     "model_not_allowed": (
         "auth",
@@ -83,6 +84,25 @@ _OWN_KEY_ERROR_MAP: dict[str, tuple[str, str]] = {
         "quota",
         "A sua conta CLōD está sem créditos para gerar vídeos agora. Tente novamente quando a "
         "cota gratuita renovar.",
+    ),
+    "no_team_context": (
+        "auth",
+        "A sua conta CLōD ainda não tem um time configurado para usar a API. Entre em "
+        "app.clod.io, conclua a configuração da conta e tente conectar a chave novamente.",
+    ),
+    "team_not_found": (
+        "auth",
+        "O time vinculado à sua chave CLōD não foi encontrado. Entre em app.clod.io e gere "
+        "uma nova chave.",
+    ),
+    "balance_unavailable": (
+        "unavailable",
+        "O CLōD não conseguiu consultar o saldo da sua conta agora. Tente novamente em instantes.",
+    ),
+    "model_not_found": (
+        "auth",
+        "O modelo de vídeo configurado no JARVIS não está disponível para a sua chave CLōD. "
+        "Fale com o proprietário do JARVIS ou use uma chave da conta correta.",
     ),
 }
 
@@ -198,9 +218,10 @@ def _free_video_limit_hit(raw_code: str, raw_message: str) -> bool:
     )
 
 
-def _error_from_response(
-    res: httpx.Response, *, own_key: bool = False, secret: str | None = None
-) -> ClodVideoError:
+def _raw_error(
+    res: httpx.Response, secret: str | None = None
+) -> tuple[str, str, str, float | None]:
+    """Extrai (código, mensagem, detalhe sanitizado, retry_after) sem confiar no corpo."""
     body = _parse_json(res)
     error: dict[str, Any] = {}
     if isinstance(body, dict) and isinstance(body.get("error"), dict):
@@ -210,7 +231,13 @@ def _error_from_response(
     raw_code = redact_secret(str(error.get("code") or ""), secret)
     raw_message = redact_secret(str(error.get("message") or ""), secret)
     detail = sanitize_text(f"{res.status_code} {raw_code}: {raw_message}", 240)
-    retry_after = _retry_after(res)
+    return raw_code, raw_message, detail, _retry_after(res)
+
+
+def _error_from_response(
+    res: httpx.Response, *, own_key: bool = False, secret: str | None = None
+) -> ClodVideoError:
+    raw_code, raw_message, detail, retry_after = _raw_error(res, secret)
     if _free_video_limit_hit(raw_code, raw_message):
         if retry_after is None:
             retry_after = max(1.0, 86400.0 - (time.time() % 86400.0))
@@ -372,9 +399,12 @@ async def download_video(
 async def validate_api_key(settings: Settings, api_key: str, *, timeout: float = 15.0) -> bool:
     """Confere no CLōD se a chave do usuário é aceita, sem gerar vídeo nem consumir cota.
 
-    Retorna ``True`` quando a chave autentica e ``False`` quando o CLōD a recusa
-    (401/403). Falhas de rede, limite de tentativas e respostas inesperadas levantam
-    ``ClodVideoError`` para o chamador avisar que não foi possível validar agora.
+    Retorna ``True`` quando a chave autentica e pode usar vídeos e ``False`` quando o CLōD
+    a recusa como inválida (401). Quando a chave autentica mas está restrita (403/402 de
+    permissão, IP, orçamento ou preset), levanta ``ClodVideoError('key_restricted', ...)``
+    com uma mensagem específica para o usuário corrigir a chave. Falhas de rede, limite de
+    tentativas e respostas inesperadas levantam ``ClodVideoError`` para o chamador avisar
+    que não foi possível validar agora.
     """
     key = normalize_api_key(api_key)
     if not key:
@@ -401,8 +431,38 @@ async def validate_api_key(settings: Settings, api_key: str, *, timeout: float =
             "unavailable", "O CLōD respondeu de forma inesperada ao validar a chave. Tente novamente.",
             http_status=res.status_code, detail="resposta inesperada ao validar a chave",
         )
-    if res.status_code in (401, 403):
+    if res.status_code == 401:
         return False
+    if res.status_code in (402, 403, 429):
+        raw_code, raw_message, detail, retry_after = _raw_error(res, key)
+        # Cota grátis do dia esgotada não invalida a chave: a geração mostra a mensagem certa.
+        if _free_video_limit_hit(raw_code, raw_message):
+            return True
+        if res.status_code == 429:
+            err = _error_from_response(res, own_key=True, secret=key)
+            raise err
+        if raw_code in _OWN_KEY_ERROR_MAP:
+            kind, message = _OWN_KEY_ERROR_MAP[raw_code]
+            if raw_code == "invalid_api_key":
+                return False
+            # Erro temporário do CLōD (ex.: saldo ilegível agora) não é culpa da chave.
+            if kind == "unavailable":
+                raise ClodVideoError(
+                    "unavailable", message, retry_after=retry_after,
+                    http_status=res.status_code, detail=detail,
+                )
+            raise ClodVideoError(
+                "key_restricted", message, retry_after=retry_after,
+                http_status=res.status_code, detail=detail,
+            )
+        if res.status_code == 403:
+            raise ClodVideoError(
+                "key_restricted",
+                "O CLōD recusou esta chave para gerar vídeos. Confira as permissões e restrições "
+                "da chave em app.clod.io/user/api-keys (use uma chave com permissão de API) ou "
+                "gere outra chave.",
+                retry_after=retry_after, http_status=res.status_code, detail=detail,
+            )
     err = _error_from_response(res, own_key=True, secret=key)
     if err.code == "rate_limited":
         raise err

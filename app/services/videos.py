@@ -263,8 +263,15 @@ class VideoService:
         self._last_success_at: float | None = None
         self._last_error: dict[str, Any] | None = None
         self._last_error_at: float = 0.0
+        # Início do dia UTC em que o CLōD recusou a cota grátis da conta do servidor (None = não).
+        # O SQLite do Render Free é apagado a cada deploy/reinício; esta marca em memória evita
+        # mostrar "3 de 3 restante(s)" depois que o CLōD já disse que a cota do dia acabou.
+        self._server_free_exhausted_day: float | None = None
 
     # ------------------------------------------------------------ estado / limites
+    def _server_free_exhausted(self, now: float | None = None) -> bool:
+        return self._server_free_exhausted_day is not None and self._server_free_exhausted_day == utc_day_start(now)
+
     def usage(self, client_id: str | None, now: float | None = None) -> dict[str, Any]:
         now = time.time() if now is None else now
         day_start = utc_day_start(now)
@@ -273,15 +280,17 @@ class VideoService:
         user_today = self.db.count_requests(client_id, "video", day_start) if client_id else 0
         own_today = self.db.count_requests(client_id, "video_own", day_start) if client_id else 0
         global_today = self.db.count_requests_global("video", day_start)
+        server_exhausted = self._server_free_exhausted(now)
         return {
             "daily_per_user": per_user,
             "daily_global": global_limit,
             "user_today": user_today,
             "own_today": own_today,
             "global_today": global_today,
-            "remaining_user": max(0, per_user - user_today),
+            "remaining_user": 0 if server_exhausted else max(0, per_user - user_today),
             "own_remaining": max(0, per_user - own_today),
-            "remaining_global": max(0, global_limit - global_today),
+            "remaining_global": 0 if server_exhausted else max(0, global_limit - global_today),
+            "server_exhausted_today": server_exhausted,
             "resets_at_utc": iso(day_start + 86400),
         }
 
@@ -393,6 +402,10 @@ class VideoService:
                 "A geração de vídeos ainda não está configurada neste servidor. "
                 "O proprietário precisa definir CLOD_API_KEY — ou você pode conectar sua conta CLōD na seção Vídeos.",
             )
+        elif self._server_free_exhausted():
+            # O CLōD já recusou a cota grátis do dia da conta do servidor; não adianta reservar
+            # nem chamar o CLōD de novo. A chave própria do usuário continua funcionando.
+            raise AppError(429, "free_exhausted", clod_video.FREE_EXHAUSTED_MESSAGE)
         story_ctx = self._story_context(text, story, client_id)
         if not self.inflight.try_acquire(client_id, self.settings.max_inflight_per_client):
             raise AppError(
@@ -519,6 +532,8 @@ class VideoService:
         # Falhas com a chave do próprio usuário (chave recusada, cota pessoal esgotada, etc.)
         # não indicam problema no serviço/chave do servidor: não marcam o serviço como degradado.
         if not own_key:
+            if code == "free_exhausted":
+                self._server_free_exhausted_day = utc_day_start()
             self._record_error(code, message)
 
     async def _process(self, video_id: str, prompt: str, client_id: str,
@@ -580,6 +595,8 @@ class VideoService:
                             model=self.settings.clod_video_model, task="video", status="ok",
                             latency_ms=latency,
                         )
+                        if not own_key:
+                            self._server_free_exhausted_day = None
                         self._record_success()
                         return
                     if status in ("failed", "cancelled", "canceled", "expired"):
